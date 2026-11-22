@@ -16,7 +16,7 @@
 - Engine (Python and C++, bindings included), accounting, price maths and all async are Alec's to write by hand.
 
 ## Next
-- Alec: R1 build sessions from 28 Nov (`CLAUDE.md`, "A build session"). Milestone 2 is done when `tests/engine` passes on `py`; then drop `continue-on-error` on the CI engine step.
+- Alec: R1 (the Python engine) from 28 Nov. Milestone 2 is done when `tests/engine` passes on `py`; then drop `continue-on-error` on the CI engine step.
 - Alec: install the C++ toolchain before 4 Dec (README, Development).
 - Claude, before R2's build (11 Dec): GoogleTest for Ticks, Volume, Side and reject codes, once their signatures are agreed.
 - Claude, before R4: the M3 accounting suite.
