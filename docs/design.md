@@ -224,7 +224,8 @@ Two order types:
 ### 4.2 Data structures (reference engine)
 
 ```python
-@dataclass(slots=True)
+# an order is an entity, so == should mean the exact same order, not just an order with the same fields
+@dataclass(slots=True, eq=False)
 class Order:
     order_id: int             # integer ids; the session manager maps
     team_id: int              # them to and from protocol strings
