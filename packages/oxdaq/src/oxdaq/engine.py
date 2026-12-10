@@ -102,6 +102,25 @@ def _ask_key(o: Order) -> tuple[int, int]:
     return (o.price_ticks, o.arrival_seq)
 
 
+def _resting(order: Order) -> Resting:
+    """Converts a live `Order` to static `Resting` for snapshot."""
+
+    return Resting(
+        order_id=order.order_id,
+        team_id=order.team_id,
+        price_ticks=order.price_ticks,
+        remaining_volume=order.remaining_volume,
+        arrival_seq=order.arrival_seq,
+    )
+
+
+def _crosses(order: Order, best: Order) -> bool:
+    """True if `order` would trade against `best`."""
+    if order.side == Side.BID:
+        return order.price_ticks >= best.price_ticks
+    return order.price_ticks <= best.price_ticks
+
+
 @dataclass(slots=True)
 class _OrderBook:
     """One instrument's two `SortedList`s of `Order`s.
@@ -126,33 +145,51 @@ class Engine(Protocol):
     def snapshot(self, instrument_id: int) -> Book: ...
 
 
-def _resting(order: Order) -> Resting:
-    """Converts a live `Order` object to the static `Resting` that appears
-    in the snapshot
-    """
-
-    return Resting(
-        order_id=order.order_id,
-        team_id=order.team_id,
-        price_ticks=order.price_ticks,
-        remaining_volume=order.remaining_volume,
-        arrival_seq=order.arrival_seq,
-    )
-
-
 class ReferenceEngine:
     def __init__(self) -> None:
         self.books: dict[int, _OrderBook] = {}
+        self.resting_idx: dict[int, Order] = {}
 
     def process(self, order: Order) -> list[Fill]:
+        if order.order_id in self.resting_idx:
+            raise ValueError(f"Order with id {order.order_id} is already resting.")
+
         book = self.books.get(order.instrument_id)
         if book is None:
             book = _OrderBook()
             self.books[order.instrument_id] = book
 
-        book_side = book.bids if order.side == Side.BID else book.asks
-        book_side.add(order)
-        return []
+        own = book.bids if order.side == Side.BID else book.asks
+        opposite = book.asks if order.side == Side.BID else book.bids
+
+        fills: list[Fill] = []
+        while (
+            order.remaining_volume > 0
+            and len(opposite) != 0
+            and _crosses(order, opposite[0])
+        ):
+            best_opposite = opposite[0]
+            volume_filled = min(best_opposite.remaining_volume, order.remaining_volume)
+            fills.append(
+                Fill(
+                    maker_order_id=best_opposite.order_id,
+                    taker_order_id=order.order_id,
+                    instrument_id=order.instrument_id,
+                    price_ticks=best_opposite.price_ticks,
+                    volume=volume_filled,
+                )
+            )
+            order.remaining_volume -= volume_filled
+            best_opposite.remaining_volume -= volume_filled
+            if best_opposite.remaining_volume == 0:
+                opposite.pop(0)
+                self.resting_idx.pop(best_opposite.order_id)
+
+        if order.order_type == OrderType.LIMIT and order.remaining_volume > 0:
+            own.add(order)
+            self.resting_idx[order.order_id] = order
+
+        return fills
 
     def cancel(self, order_id: int) -> int | None:
         raise NotImplementedError
