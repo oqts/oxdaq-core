@@ -147,17 +147,23 @@ class Engine(Protocol):
 
 class ReferenceEngine:
     def __init__(self) -> None:
-        self.books: dict[int, _OrderBook] = {}
-        self.resting_idx: dict[int, Order] = {}
+        self._books: dict[int, _OrderBook] = {}
+        self._resting_idx: dict[int, Order] = {}
 
     def process(self, order: Order) -> list[Fill]:
-        if order.order_id in self.resting_idx:
-            raise ValueError(f"Order with id {order.order_id} is already resting.")
+        if order.order_id in self._resting_idx:
+            raise ValueError(f"Order {order.order_id} is already resting.")
+        if order.price_ticks < 1:
+            raise ValueError(
+                f"Order {order.order_id} at price {order.price_ticks} below 1."
+            )
+        if order.volume < 1:
+            raise ValueError(f"Order {order.order_id} volume {order.volume} below 1.")
 
-        book = self.books.get(order.instrument_id)
+        book = self._books.get(order.instrument_id)
         if book is None:
             book = _OrderBook()
-            self.books[order.instrument_id] = book
+            self._books[order.instrument_id] = book
 
         own = book.bids if order.side == Side.BID else book.asks
         opposite = book.asks if order.side == Side.BID else book.bids
@@ -183,19 +189,26 @@ class ReferenceEngine:
             best_opposite.remaining_volume -= volume_filled
             if best_opposite.remaining_volume == 0:
                 opposite.pop(0)
-                self.resting_idx.pop(best_opposite.order_id)
+                self._resting_idx.pop(best_opposite.order_id)
 
         if order.order_type == OrderType.LIMIT and order.remaining_volume > 0:
             own.add(order)
-            self.resting_idx[order.order_id] = order
+            self._resting_idx[order.order_id] = order
 
         return fills
 
     def cancel(self, order_id: int) -> int | None:
-        raise NotImplementedError
+        if order_id not in self._resting_idx:
+            return None
+        order = self._resting_idx[order_id]
+        book = self._books[order.instrument_id]
+        side = book.bids if order.side == Side.BID else book.asks
+        self._resting_idx.pop(order_id)
+        side.remove(order)
+        return order.remaining_volume
 
     def snapshot(self, instrument_id: int) -> Book:
-        book = self.books.get(instrument_id)
+        book = self._books.get(instrument_id)
         if book is None:
             return Book([], [])
 
