@@ -64,10 +64,8 @@ Never `pip install` into the venv; never hand-edit `uv.lock`. A new
 dependency is a design decision: propose it first. C++ toolchain: build
 2.2.
 
-The engine suite fails with one line (`test_engine_exists.py`) and skips
-the rest until `oxdaq.engine` exports the design 4.5 names; the cpp runs
-skip until R8. CI keeps `tests/engine` non-blocking until milestone 2 is
-done: remove its `continue-on-error` then.
+The engine suite passes on `py` (milestone 2) and blocks merges in CI;
+the cpp runs skip until R8.
 
 ## Ownership
 

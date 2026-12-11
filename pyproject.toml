@@ -15,6 +15,7 @@ dev = [
     "pytest>=8.3",
     "hypothesis>=6.112",
     "ruff>=0.9",
+    "sortedcontainers-stubs>=2.4",
 ]
 
 [tool.ruff]
