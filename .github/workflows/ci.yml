@@ -36,10 +36,8 @@ jobs:
       - name: Test
         run: uv run pytest --ignore=tests/engine
 
-      # The shared engine suite (design 4.5) fails until the reference
-      # engine exists. Remove continue-on-error when milestone 2 is done.
-      - name: Engine suite (required from milestone 2)
-        continue-on-error: true
+      # The shared engine suite (design 4.5). Required since milestone 2.
+      - name: Engine suite
         run: uv run pytest tests/engine
 
   engine:
