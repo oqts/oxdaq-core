@@ -205,11 +205,12 @@ participant documentation and are read out before every round.
   on after it.
 - **Leave the infrastructure alone.** No attempts at other teams' tokens,
   admin access, or loading the server beyond the rate limit.
-- **Speed counts, on equal terms.** The exchange's latency rule makes
-  every team's latency equal and known ([`design.md`](design.md) 1.2),
-  so reacting first is a matter of strategy, not of renting a server
-  next to the exchange. Defeating the rule (for example by delaying
-  replies to the exchange's latency measurement) is exploiting a bug.
+- **Latency is part of the game, network included.** The exchange does
+  not equalise latency, so a round tests each team's connection as well
+  as its algorithm: distance, wifi against a cable, jitter. Participants
+  run their strategies wherever they like, including a server near the
+  exchange, whose location is not a secret. Hosted strategies will
+  remove this ([`design.md`](design.md) 1.2).
 
 The tape makes all of this checkable: every order, fill and the seed are
 recorded, so any result can be recomputed after the round.

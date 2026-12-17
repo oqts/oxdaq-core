@@ -26,9 +26,13 @@ an order-by-order market data feed (2.5), price-time priority with the
 real-exchange rules for replacing an order (4.6), self-trade prevention,
 post-only orders and optional maker-taker fees. What a student with a
 retail API account never gets (a full order-level feed, a visible queue
-position, speed on equal terms) is the point. What needs colocation
-hardware is replaced by a rule of the venue: latency is equal and known
-(1.2).
+position, a venue where reacting first pays) is the point.
+
+**For now a round also tests each team's network.** Time is continuous
+and the exchange does nothing to equalise latency, so distance to the
+server, wifi against a cable, and jitter all count alongside the
+algorithm. Judging the algorithm alone needs strategies hosted on the
+society's own machines (1.2).
 
 **An open sandbox: be as profitable as possible, and no single strategy
 dominates.** Each instrument has a hidden fair value that is never
@@ -70,14 +74,16 @@ levels of complexity.
 
 Agreed in principle (D38, D43 to D52), each needing its own spec change:
 
-- **The equal-latency rule** (D51): how the exchange makes every
-  participant's latency equal and known. A fixed delay added to every
-  message does not equalise anything, since each team's network distance
-  is still added on top; equalising means padding each connection to a
-  common target from its measured latency, and a client can inflate its
-  measured latency (by answering pings late) to be padded less. The
-  mechanism, its target value and its defences are decided before
-  milestone 4. Latency bought as a resource (tiers) is Phase 2 (build 5).
+- **Hosted strategies** (D51, Phase 2): every team's code in an
+  identical sandbox on society compute, connected locally, so the
+  network drops out and only the algorithm (and, on equal hardware, its
+  speed) is judged. Latency tiers come after it. Considered and not
+  taken for Phase 1: padding each connection to a common latency
+  (gameable by answering the measurement late, and jitter survives it),
+  and a logical clock that collects orders in short windows and shuffles
+  each window with the seed before matching (fair for anyone within the
+  window and needs no engine change, but the market moves in steps; the
+  fallback if network differences turn out to matter).
 - **Linked instruments** (6.3): how a basket's fair value and weights
   are configured and how participants learn the weights; the pair; the
   lead-lag link and its lag distribution. Before milestone 5, since it
@@ -209,8 +215,8 @@ change to a book is an event, numbered per instrument:
    order, never coalesced or dropped (invariant 13). A gap in an
    instrument's sequence means a client missed something: it asks for a
    snapshot of that book at sequence `n` and applies events from `n + 1`.
-3. **Equal for everyone.** Feed events are subject to the same latency
-   rule as orders (1.2).
+3. **No connection is favoured.** Every connection is sent each event
+   in the same publish pass, in the same order.
 4. **The client rebuilds the book** (client 2): beginners call
    `get_book()` and never see an event; `queue_ahead()` gives the volume
    ahead of an order; the raw events are there for anyone writing their

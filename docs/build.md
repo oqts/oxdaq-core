@@ -114,7 +114,7 @@ repo; this is the order those rounds respect.
 | 1c | Protocol v3 | The order-by-order feed (design 2.5), `replace_order`, `post_only`, liquidity and fee on every fill, cancel reasons for self-trade prevention and post-only; `book_update` removed; `PROTOCOL_VERSION = 3`. Before milestone 3 |
 | 2 | Reference matching engine (Python) | Shared suite passes: partial and full fills, price-time priority, price improvement, IOC, multiple instruments, every rejection path. **Done at the v2 interface (2026-12-11); reopens once** for D47 to D49: `ProcessResult`, `replace`, `best_price`, self-trade prevention, before the C++ types in E1 settle |
 | 3 | Session manager and accounting | Suite covers buying power, both position bounds, the fill-invariance property, short selling, cancel release, replace reservations, post-only, fees, round-end drain |
-| 4 | WebSocket gateway | Two processes authenticate, trade and receive fills and the feed; the feed complete and in sequence under load, with gap recovery; `resync` correct after a forced disconnect, and the disconnected connection's orders are gone; the equal-latency rule once specified ([`design.md`](design.md) 1.2); rate limit default set by load test |
+| 4 | WebSocket gateway | Two processes authenticate, trade and receive fills and the feed; the feed complete and in sequence under load, with gap recovery; `resync` correct after a forced disconnect, and the disconnected connection's orders are gone; rate limit default set by load test |
 | 5 | Price process | Event-time steps and information events from the seed; both processes' exact transitions verified statistically; market-factor correlation verified; the same seed replays the same path however often it is read; linked instruments once specified ([`design.md`](design.md) 1.2) |
 | 6 | `oqts-client` | `Exchange` and `oqts.aio` connect, trade, rebuild every book from the feed (gap recovery, `queue_ahead`) and recover from a forced disconnect, as a script and in a notebook |
 | 7 | Bots | All four types pass the dry run together across the parameter distributions; the blind market maker survives the informed flow; parameters drawn per round from the seed |
@@ -141,7 +141,7 @@ Not built until Phase 2 is scoped.
 
 | Item | Why it waits |
 | --- | --- |
-| Latency tiers | Teams buy a lower latency with in-game cash or score, as real firms buy faster infrastructure. Built on the equal-latency rule ([`design.md`](design.md) 1.2) |
+| Latency tiers | Teams buy a lower latency with in-game cash or score, as real firms buy faster infrastructure. Needs hosted strategies first |
 | A full C++ exchange | The order loop, then the gateway, in C++ around the engine core, with threads, a lock-free single-producer single-consumer queue and a socket or shared-memory boundary. Phase 1 keeps C++ to the engine, where nothing is threaded |
 | Live mark-to-market P&L | Needs a stable mid; `(best_bid + best_ask) / 2` with a minimum liquidity rule. The final score already values positions at fair value ([`operations.md`](operations.md) 1) |
 | Regime-switching price process | Unannounced switches between trending and mean-reverting, for in-round signal research. The Phase 1 edges come first ([`design.md`](design.md) 1.1) |
@@ -149,6 +149,6 @@ Not built until Phase 2 is scoped.
 | Local sandbox | `Exchange(local=True)`: the reference engine and bots in process, offline |
 | Order book visualisation | P&L and positions suffice for Phase 1 |
 | Per-instrument position limits | Phase 1 uses one uniform limit |
-| Server-side strategy hosting | Member algorithms on society compute, on a separate machine for trust reasons |
+| Hosted strategies | Every team's algorithm in an identical sandbox on society compute, on a separate machine for trust reasons, so a round judges the algorithm and not the team's network ([`design.md`](design.md) 1.2). Sandboxing untrusted code is its own project |
 | Persistent storage and replay | The tape carries the seed, so replay needs no schema change |
 | Rejecting un-ticked prices | Phase 1 normalises; `order_rejected` already has a reason field |
