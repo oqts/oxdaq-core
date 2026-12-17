@@ -119,7 +119,7 @@ session state is in memory, and the trade tape is the only persistence.
 | Price process | Hidden fair values that change only at events drawn from the seed (6.5). Feeds informed bots through in-process state only |
 | Bot manager | Runs bot coroutines that connect over localhost with the participant protocol |
 | Trade tape writer | Writes the round's export bundle at round end |
-| `oqts-client` | PyPI package: the synchronous `Exchange` over an async core, `oqts.aio` |
+| `oqts-client` | PyPI package: the `Exchange` (a `poll` loop over one ordered event stream, non-blocking orders) over an async core, `oqts.aio` |
 | Dashboards | One web app: student view and admin view, each a protocol client |
 
 The matching engine is stateful (it holds every resting order) but free
@@ -217,10 +217,16 @@ change to a book is an event, numbered per instrument:
    snapshot of that book at sequence `n` and applies events from `n + 1`.
 3. **No connection is favoured.** Every connection is sent each event
    in the same publish pass, in the same order.
-4. **The client rebuilds the book** (client 2): beginners call
-   `get_book()` and never see an event; `queue_ahead()` gives the volume
-   ahead of an order; the raw events are there for anyone writing their
-   own feed handler.
+4. **Your fill comes before the public trade.** For each match the
+   server sends the private fill to both counterparties before the
+   public execute event, so a participant always learns of its own fill
+   before the book shows it. Real venues, with separate order and
+   market data connections, do not promise this; one connection lets
+   OXDAQ promise it.
+5. **The client rebuilds the book** (client 2): beginners call
+   `get_book()` and never handle a feed event; `queue_ahead()` gives the
+   volume ahead of an order; the events themselves come out of `poll`
+   for anyone writing their own feed handler.
 
 The feed's fan-out to every connection is the expected bottleneck at 80
 participants, measured in milestones 4 and 12.

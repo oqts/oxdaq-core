@@ -59,6 +59,7 @@ here, in the same pull request as the change it makes.
 | D50 | 2026-12-17 | Nothing could shift which strategy pays best between rounds without changing matching | Optional maker-taker fees per round, off by default: integer units per lot, rebate strictly below the fee, worst-case taker fee reserved with the order | design 5.4, 5.8, operations 2 |
 | D51 | 2026-12-17 | Over the internet, latency rewards network as well as algorithm, and the 25 a second rate limit would bind fast strategies | Phase 1 runs in continuous time with no latency equalisation, and says plainly that a round also tests each team's network. Judging the algorithm alone waits for hosted strategies (Phase 2), then latency tiers. Per-connection padding (gameable, jitter survives) and seeded batch windows (the fallback) were considered. The rate limit only guards the server, its default set by load test | design 1.1, 1.2, 5.5, operations 7, build 5 |
 | D52 | 2026-12-17 | Realism could grow without limit and overload participants | Not built: auctions, trading halts and circuit breakers, message-to-trade ratios | design 1.1 |
+| D53 | 2026-12-17 | The client hid what a real trading system handles: `insert_order` blocked for a round trip so orders were never visibly in flight, separate poll queues lost the order between a fill and the market around it, and a background thread changed the cache mid-decision | The `while ex.round_active()` loop stays, with one ordered event stream: `poll(timeout=)` applies everything received, in order, and returns it, and the view moves only then. Orders are non-blocking (`send_order`, `send_replace`, `send_cancel`) and return an `Order` with `status` and `is_open`. Blocking order calls, `poll_new_*` and `wait_for_update` go. Each match's private fill is sent before its public trade. Amends D27 | client 2, 3, design 2.5 |
 
 D1 to D10 resolved problems in the first draft of the spec; D11 to D18
 were found while writing the milestone 1 schema; D19 to D31 came from
@@ -67,5 +68,5 @@ the client; D32 and D33 from a review of what the public spec reveals;
 D34 to D37 from implementing protocol v2 and the shared engine suite;
 D38 to D40 from a review of what the rounds actually reward; D41 from
 reading the protocol against the engine design; D42 from writing the
-reference engine; D43 to D52 from setting the final target, an HFT
+reference engine; D43 to D53 from setting the final target, an HFT
 venue (December 2026).

@@ -29,26 +29,26 @@ python my_strategy.py
 ```
 
 ```python
-from oqts import Exchange
+from oqts import Exchange, Fill
 
 ex = Exchange(host="oxdaq.oqts.org")
 ex.connect()
+bid = None
 
 while ex.round_active():
-    book = ex.get_book("ABC")                     # bids and asks, best first
-    if book.best_bid and book.best_ask:
-        r = ex.insert_order("ABC", price=book.best_bid.price, volume=5,
-                            side="bid", order_type="limit")
-        # r.order_id is usable at once: ex.cancel_order(r.order_id)
-    for fill in ex.poll_new_trades("ABC"):        # your fills since last call
-        print(fill.price, fill.volume)
-    ex.wait_for_update(timeout=1.0)               # wake as soon as anything changes
+    for event in ex.poll(timeout=0.5):            # everything new since last pass, in order
+        if isinstance(event, Fill):
+            print("filled", event.volume, "at", event.price)
+    book = ex.get_book("ABC")                     # your view, up to date as of this poll
+    if book.best_bid and (bid is None or not bid.is_open):
+        bid = ex.send_order("ABC", price=book.best_bid.price, volume=5,
+                            side="bid", order_type="post_only")   # returns at once
 ```
 
 Two rules worth knowing before your first round:
 
+- **Each pass, poll, then decide.** Your view of the exchange moves forward only when you call `poll`, so nothing changes under you while you decide. An order you have just sent is `pending` until a later `poll` shows the exchange's answer.
 - **If your connection drops, your resting orders are cancelled.** Positions and cash stay. The client reconnects by itself; requote when it does.
-- **Order messages are rate limited** (25 a second by default). Pause each loop with `wait_for_update` rather than spinning.
 
 The client is described in [`docs/client.md`](docs/client.md) and the wire protocol in [`docs/protocol.md`](docs/protocol.md).
 
