@@ -10,7 +10,7 @@ This repository is the **open-source core**: the matching engine, the wire proto
 
 A central exchange server with WebSocket clients. All matching, accounting and state live on the server; clients send orders and receive market data.
 
-Every instrument has a hidden fair value that moves during the round and is never broadcast. The market is built so that **every edge comes from information or modelling a real trader would have, never from knowing how the bots work**: market making against informed traders, relative value between linked instruments, and interpreting news. Bot parameters are redrawn every round, open positions are scored at the true price revealed afterwards, and past rounds' trade tapes are published for offline signal research.
+OXDAQ is built to give students **HFT-style trading without the hardware**: an order-by-order market data feed, a visible queue position, real-exchange order rules (replace, post-only, self-trade prevention), and optional maker-taker fees. (Latency is not equalised yet, so a round also tests your network; hosted strategies will fix that later.) Every instrument has a hidden fair value that is never broadcast and reaches the market only through informed traders, so prices are formed by the market itself. It is an open sandbox: market making, short-horizon signals, relative value and news all pay, and no single strategy dominates. Bot parameters are redrawn every round, open positions are scored at the true price revealed afterwards, and past rounds' trade tapes are published for offline signal research.
 
 - **One queue, one consumer.** Every order goes through a single queue processed by one consumer, so the engine needs no locks and time priority is simply arrival order.
 - **Integers inside.** Prices are integer ticks and cash is an integer count of 1/10000 of a unit, so scores are exact and reproducible from the trade tape.
@@ -29,26 +29,26 @@ python my_strategy.py
 ```
 
 ```python
-from oqts import Exchange
+from oqts import Exchange, Fill
 
 ex = Exchange(host="oxdaq.oqts.org")
 ex.connect()
+bid = None
 
 while ex.round_active():
-    book = ex.get_book("ABC")                     # bids and asks, best first
-    if book.best_bid and book.best_ask:
-        r = ex.insert_order("ABC", price=book.best_bid.price, volume=5,
-                            side="bid", order_type="limit")
-        # r.order_id is usable at once: ex.cancel_order(r.order_id)
-    for fill in ex.poll_new_trades("ABC"):        # your fills since last call
-        print(fill.price, fill.volume)
-    ex.wait_for_update(timeout=1.0)               # wake as soon as anything changes
+    for event in ex.poll(timeout=0.5):            # everything new since last pass, in order
+        if isinstance(event, Fill):
+            print("filled", event.volume, "at", event.price)
+    book = ex.get_book("ABC")                     # your view, up to date as of this poll
+    if book.best_bid and (bid is None or not bid.is_open):
+        bid = ex.send_order("ABC", price=book.best_bid.price, volume=5,
+                            side="bid", order_type="post_only")   # returns at once
 ```
 
 Two rules worth knowing before your first round:
 
+- **Each pass, poll, then decide.** Your view of the exchange moves forward only when you call `poll`, so nothing changes under you while you decide. An order you have just sent is `pending` until a later `poll` shows the exchange's answer.
 - **If your connection drops, your resting orders are cancelled.** Positions and cash stay. The client reconnects by itself; requote when it does.
-- **Order messages are rate limited** (25 a second by default). Pause each loop with `wait_for_update` rather than spinning.
 
 The client is described in [`docs/client.md`](docs/client.md) and the wire protocol in [`docs/protocol.md`](docs/protocol.md).
 
