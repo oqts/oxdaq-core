@@ -1,6 +1,6 @@
 # The Python client
 
-Spec 3.0, 2026-11-19. `oqts-client`, the library participants write
+Spec 3.1, 2026-12-17. `oqts-client`, the library participants write
 strategies with.
 
 A strategy is a plain script or notebook: connect, then loop, reading
@@ -28,7 +28,8 @@ ex.connect()                           # authenticates; returns once state is lo
 ex.get_instruments()      # dict[str, Instrument]: tick_size, lot_size, position_limit
 ex.round_active()         # bool
 ex.time_remaining()       # seconds, or None on the practice exchange
-ex.get_book(iid)          # Book: .bids, .asks best first; .best_bid, .best_ask, .mid, .spread
+ex.get_book(iid)          # Book, rebuilt from the feed: .bids, .asks best first; .best_bid, .best_ask, .mid, .spread
+ex.queue_ahead(order_id)  # volume ahead of your order at its price
 ex.get_positions()        # dict[str, int], every instrument present
 ex.get_cash()             # float, authoritative as of the last fill
 ex.get_pnl()              # float, indicative (below)
@@ -38,12 +39,14 @@ ex.connected()            # bool
 # Orders: each blocks until the server answers
 r = ex.insert_order(iid, price=99.5, volume=5, side="bid", order_type="limit")
 r.accepted, r.order_id, r.price, r.reason      # price after tick rounding
+ex.replace_order(r.order_id, price=99.6, volume=5)   # keeps priority only on a size cut
 ex.cancel_order(r.order_id)                    # CancelResponse
 ex.cancel_all(iid=None)                        # every resting order
 
 # Events since your last call, oldest first
-ex.poll_new_trades(iid=None)          # list[Fill]: your fills
+ex.poll_new_trades(iid=None)          # list[Fill]: your fills, each with .liquidity and .fee
 ex.poll_new_trade_ticks(iid=None)     # list[TradeTick]: every public trade
+ex.poll_book_events(iid=None)         # the raw order-by-order feed
 ex.poll_news()                        # list[News]
 
 ex.wait_for_update(timeout=None)      # block until anything changes; True if it did
@@ -64,7 +67,13 @@ while ex.round_active():
 
 - **Arguments after the instrument are keyword-only,** so an order reads
   as what it does. `side` takes `"bid"`/`"ask"` or `Side`; `order_type`
-  takes `"limit"`/`"ioc"` or `OrderType`.
+  takes `"limit"`/`"ioc"`/`"post_only"` or `OrderType`.
+- **The book is rebuilt from the order-by-order feed** ([`design.md`](design.md)
+  2.5), with sequence gaps recovered automatically. Most strategies use
+  `get_book()` and `queue_ahead()`; `poll_book_events()` is for anyone
+  writing their own feed handler, as real firms do. `replace_order`,
+  `queue_ahead`, `poll_book_events` and the fill fields arrive with
+  protocol v3 (build 4).
 - **`insert_order` blocks for one round trip** and returns the ack or the
   rejection. The `order_id` can be cancelled at once.
 - **An IOC that does not fully fill** reports its unfilled volume as

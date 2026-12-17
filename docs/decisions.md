@@ -1,6 +1,6 @@
 # OXDAQ decisions
 
-Spec 3.0, 2026-11-19. Every design decision that shaped the spec, oldest
+Spec 3.1, 2026-12-17. Every design decision that shaped the spec, oldest
 first. The other documents describe the current design only; this is
 where the history lives. A new decision gets the next number and a row
 here, in the same pull request as the change it makes.
@@ -49,6 +49,16 @@ here, in the same pull request as the change it makes.
 | D40 | 2026-11-19 | Deterministic bots that knew fair value made one exploit the dominant strategy | No bot sees exact fair value: an informed trader gets a noisy signal, the market maker a noisy estimate. Bot parameters are distributions, drawn per round from the seed and written to the tape; the dry run covers their extremes | design 7 |
 | D41 | 2026-11-22 | The engine's time-priority field and the wire envelope's message counter were both called `seq`, so `Order.seq` read as the message's number | The engine field is `arrival_seq` (`Order`, `Resting`, the bid and ask keys, the shared suite). The wire `seq` is frozen and unchanged; the engine had not been written, so nothing else moved | design 4.2, 4.5 |
 | D42 | 2026-12-10 | `Order` left `eq` at its default, so two distinct orders with equal fields compared equal and an order was unhashable, though the engine treats each order as an entity | `Order` is `@dataclass(slots=True, eq=False)`: `==` is identity. Book removal is unaffected, since `SortedList.remove` narrows by the unique `(price, arrival_seq)` key before comparing | design 4.2 |
+| D43 | 2026-12-17 | D38 aimed at realism but called speed something to suppress, while OXDAQ exists to give students HFT-style trading they cannot get with a retail account | The target is HFT thinking without the hardware: an open sandbox where profit is the goal and no strategy dominates. Engine behaviour stays fixed; variety comes from instruments, markets, edges and round parameters | design 1.1 |
+| D44 | 2026-12-17 | Under D40 the market maker still quoted around a noisy estimate of fair value, so the book's mid carried fair value and price discovery was mostly given | Market makers are blind. Fair value reaches the book only through informed traders' orders; everything derived from it is listed (signals, news, linked instruments, the scoring mark). D39 scoring is unchanged | design 6.1, 7.2 |
+| D45 | 2026-12-17 | A 1 second tick put every bot on a one-second grid that participants could trade on, and annualised parameters moved little in a short round | Fair value changes only at Poisson-timed events drawn from the seed: frequent background steps using the exact GBM or OU transition, and rare information events. Reading fair value consumes no randomness, so rounds replay exactly | design 6.3, 6.5 |
+| D46 | 2026-12-17 | An aggregated, coalesced `book_update` hides queue position and whether a level shrank by cancel or by trade, the core of HFT market data | An order-by-order feed with anonymous public ids, per-instrument sequence and snapshot-and-resume recovery replaces `book_update` in protocol v3. The client rebuilds the book and reports queue position; raw events are available | design 2.5, client 2, build 4 |
+| D47 | 2026-12-17 | Cancel and resubmit always lost queue position, unlike real venues | `Engine.replace` with the real-exchange rule: a volume cut keeps priority, a price change or volume increase re-enters with a new arrival sequence and may match. `process` and `replace` return `ProcessResult` (fills and cancelled volume), superseding D34's caller-derived IOC remainder | design 4.5, 4.6 |
+| D48 | 2026-12-17 | Nothing stopped a team trading with itself, printing trades and, with fees, farming rebates | Self-trade prevention, cancel newest, per team across its connections | design 4.7, invariant 16 |
+| D49 | 2026-12-17 | A market maker could not be sure of resting, and so of paying no taker fee | Post-only orders, checked in the order loop against `Engine.best_price`; the engine itself keeps only limit and IOC | design 2.3, 4.1, 4.5 |
+| D50 | 2026-12-17 | Nothing could shift which strategy pays best between rounds without changing matching | Optional maker-taker fees per round, off by default: integer units per lot, rebate strictly below the fee, worst-case taker fee reserved with the order | design 5.4, 5.8, operations 2 |
+| D51 | 2026-12-17 | Over the internet, latency rewards whoever rents the nearest server, and the 25 a second rate limit would bind fast strategies | Speed counts on equal terms: an equal-latency rule, its mechanism specified before milestone 4. Latency tiers wait for Phase 2. The rate limit only guards the server, its default set by load test | design 1.2, 5.5, operations 7, build 5 |
+| D52 | 2026-12-17 | Realism could grow without limit and overload participants | Not built: auctions, trading halts and circuit breakers, message-to-trade ratios | design 1.1 |
 
 D1 to D10 resolved problems in the first draft of the spec; D11 to D18
 were found while writing the milestone 1 schema; D19 to D31 came from
@@ -57,4 +67,5 @@ the client; D32 and D33 from a review of what the public spec reveals;
 D34 to D37 from implementing protocol v2 and the shared engine suite;
 D38 to D40 from a review of what the rounds actually reward; D41 from
 reading the protocol against the engine design; D42 from writing the
-reference engine.
+reference engine; D43 to D52 from setting the final target, an HFT
+venue (December 2026).

@@ -1,6 +1,6 @@
 # Running OXDAQ
 
-Spec 3.0, 2026-11-19. Scoring, the trade tape, tokens, dashboards, the
+Spec 3.1, 2026-12-17. Scoring, the trade tape, tokens, dashboards, the
 practice exchange, and what must be true before a live round.
 
 ## 1. Scoring
@@ -57,8 +57,8 @@ Numeric columns are **exact decimal strings**, never floats.
 
 | File | Columns |
 | --- | --- |
-| `trades.csv` | `round_id, seq, timestamp, instrument_id, price, volume, aggressor_team_id, resting_team_id, aggressor_side` |
-| `participants.csv` | `round_id, team_id, starting_cash, final_cash, realised_pnl, final_positions` (JSON map), `score` (1.1) |
+| `trades.csv` | `round_id, seq, timestamp, instrument_id, price, volume, aggressor_team_id, resting_team_id, aggressor_side, taker_fee, maker_rebate` |
+| `participants.csv` | `round_id, team_id, starting_cash, final_cash, realised_pnl, fees_paid, final_positions` (JSON map), `score` (1.1) |
 | `instruments.json` | Full `InstrumentConfig` per instrument, process parameters and RNG seed included; `final_fair_value` per instrument; the bot parameters drawn ([`design.md`](design.md) 7.4) |
 | `news.csv` | `event_id, timestamp, headline, affected_instruments, jump_applied` |
 | `orders.csv` | `order_id, client_order_id, team_id, instrument_id, side, order_type, price, volume, submitted_at, outcome, filled_volume` |
@@ -205,9 +205,11 @@ participant documentation and are read out before every round.
   on after it.
 - **Leave the infrastructure alone.** No attempts at other teams' tokens,
   admin access, or loading the server beyond the rate limit.
-- **Latency is part of the game.** Participants run their strategies
-  wherever they like, including a server near the exchange. The server's
-  location is not a secret.
+- **Speed counts, on equal terms.** The exchange's latency rule makes
+  every team's latency equal and known ([`design.md`](design.md) 1.2),
+  so reacting first is a matter of strategy, not of renting a server
+  next to the exchange. Defeating the rule (for example by delaying
+  replies to the exchange's latency measurement) is exploiting a bug.
 
 The tape makes all of this checkable: every order, fill and the seed are
 recorded, so any result can be recomputed after the round.

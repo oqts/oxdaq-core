@@ -1,6 +1,6 @@
 # OXDAQ specification
 
-Spec 3.0, 2026-11-19. The authoritative design of OXDAQ. Code that
+Spec 3.1, 2026-12-17. The authoritative design of OXDAQ. Code that
 disagrees with these documents is wrong, or the documents change in the
 same pull request.
 
@@ -13,7 +13,8 @@ Read in this order:
    never break. Start here.
 2. [`protocol.md`](protocol.md): the wire protocol, message by message,
    including the admin protocol and the things that surprise people. The
-   reference for anyone writing a client.
+   reference for anyone writing a client. Still version 2: the spec 3.1
+   changes reach the wire with protocol v3 (`build.md` 4).
 3. [`client.md`](client.md): `oqts-client`, the synchronous `Exchange`
    object participants write strategies with, and how it works inside.
 4. [`operations.md`](operations.md): scoring, the trade tape, tokens,

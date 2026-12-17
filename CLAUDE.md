@@ -108,10 +108,11 @@ The canonical list is design 8. Breaking one is a correctness bug:
     the GIL and never block.
 12. Orders belong to their connection; the disconnect sweep goes through
     the queue and touches only that connection's orders.
-13. `trade_tick` is never coalesced or dropped.
+13. The market data feed is complete: no event coalesced or dropped.
 14. Seeds are secret until the session ends: server-generated from a
     secure source, never derived, admin-supplied or reused (design 6.7).
 15. In memory only; the trade tape is the only persistence.
+16. A team never trades with itself (self-trade prevention).
 
 ## Build order
 

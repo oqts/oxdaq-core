@@ -1,6 +1,6 @@
 # Building OXDAQ
 
-Spec 3.0, 2026-11-19. Repositories, toolchain, who writes what, the
+Spec 3.1, 2026-12-17. Repositories, toolchain, who writes what, the
 build order, and what waits for Phase 2.
 
 ## 1. Repositories
@@ -111,20 +111,22 @@ repo; this is the order those rounds respect.
 | # | Deliverable | Done when |
 | --- | --- | --- |
 | 1 | Message schema and codec | Every message defined; integer/decimal round trip exact under a property test; frozen in the golden corpus. **Done at v1; reopens once for v2** (`order_type`, `trade_tick`, `rate_limited`, `PROTOCOL_VERSION = 2`) before milestone 2, since IOC is part of the engine interface |
-| 2 | Reference matching engine (Python) | Shared suite passes: partial and full fills, price-time priority, price improvement, IOC, multiple instruments, every rejection path |
-| 3 | Session manager and accounting | Suite covers buying power, both position bounds, the fill-invariance property, short selling, cancel release, round-end drain |
-| 4 | WebSocket gateway | Two processes authenticate, trade and receive fills and ticks; `resync` correct after a forced disconnect, and the disconnected connection's orders are gone; rate limit enforced; `book_update` coalesced under load |
-| 5 | Price process | All three processes valid; market-factor correlation verified statistically; linked instruments once specified ([`design.md`](design.md) 1.2) |
-| 6 | `oqts-client` | `Exchange` and `oqts.aio` connect, trade, keep correct state and recover from a forced disconnect, as a script and in a notebook |
-| 7 | Bots | All four types, informed trader included, pass the dry run together across the parameter distributions; parameters drawn per round from the seed |
+| 1c | Protocol v3 | The order-by-order feed (design 2.5), `replace_order`, `post_only`, liquidity and fee on every fill, cancel reasons for self-trade prevention and post-only; `book_update` removed; `PROTOCOL_VERSION = 3`. Before milestone 3 |
+| 2 | Reference matching engine (Python) | Shared suite passes: partial and full fills, price-time priority, price improvement, IOC, multiple instruments, every rejection path. **Done at the v2 interface (2026-12-11); reopens once** for D47 to D49: `ProcessResult`, `replace`, `best_price`, self-trade prevention, before the C++ types in E1 settle |
+| 3 | Session manager and accounting | Suite covers buying power, both position bounds, the fill-invariance property, short selling, cancel release, replace reservations, post-only, fees, round-end drain |
+| 4 | WebSocket gateway | Two processes authenticate, trade and receive fills and the feed; the feed complete and in sequence under load, with gap recovery; `resync` correct after a forced disconnect, and the disconnected connection's orders are gone; the equal-latency rule once specified ([`design.md`](design.md) 1.2); rate limit default set by load test |
+| 5 | Price process | Event-time steps and information events from the seed; both processes' exact transitions verified statistically; market-factor correlation verified; the same seed replays the same path however often it is read; linked instruments once specified ([`design.md`](design.md) 1.2) |
+| 6 | `oqts-client` | `Exchange` and `oqts.aio` connect, trade, rebuild every book from the feed (gap recovery, `queue_ahead`) and recover from a forced disconnect, as a script and in a notebook |
+| 7 | Bots | All four types pass the dry run together across the parameter distributions; the blind market maker survives the informed flow; parameters drawn per round from the seed |
 | 8 | Trade tape | Bundle written and validated; cash P&L recomputed from `trades.csv` and the score from it plus `final_fair_value` both match `participants.csv` exactly |
 | 9 | Student dashboard | P&L, positions, cash, timer and news correct in a test session |
 | 10 | Admin dashboard | Live leaderboard; start, end and news injection work |
 | 11 | Practice exchange | 72 hours unattended; daily reset fires, tape written, memory flat |
 | 12 | Integration | 20+ connections, bots and test algorithms, a full round without error, tape validated |
 
-The full-book broadcast fanned out to every connection, not matching, is
-the expected bottleneck at 80 participants; hence coalescing in 4.
+The feed fanned out to every connection, not matching, is the expected
+bottleneck at 80 participants. It cannot be coalesced (design 2.5), so
+it is measured in 4 and 12.
 
 **Engine track,** depending on milestone 2 only, alongside 3 to 12:
 
@@ -139,15 +141,14 @@ Not built until Phase 2 is scoped.
 
 | Item | Why it waits |
 | --- | --- |
+| Latency tiers | Teams buy a lower latency with in-game cash or score, as real firms buy faster infrastructure. Built on the equal-latency rule ([`design.md`](design.md) 1.2) |
 | A full C++ exchange | The order loop, then the gateway, in C++ around the engine core, with threads, a lock-free single-producer single-consumer queue and a socket or shared-memory boundary. Phase 1 keeps C++ to the engine, where nothing is threaded |
 | Live mark-to-market P&L | Needs a stable mid; `(best_bid + best_ask) / 2` with a minimum liquidity rule. The final score already values positions at fair value ([`operations.md`](operations.md) 1) |
 | Regime-switching price process | Unannounced switches between trending and mean-reverting, for in-round signal research. The Phase 1 edges come first ([`design.md`](design.md) 1.1) |
 | Real margin model | Margin calls and liquidation are a long tail; Phase 1 documents its leverage instead ([`design.md`](design.md) 5.4) |
-| Amending orders | Volume amend keeping priority on a reduction. Cancel and replace covers Phase 1 |
 | Local sandbox | `Exchange(local=True)`: the reference engine and bots in process, offline |
 | Order book visualisation | P&L and positions suffice for Phase 1 |
 | Per-instrument position limits | Phase 1 uses one uniform limit |
 | Server-side strategy hosting | Member algorithms on society compute, on a separate machine for trust reasons |
 | Persistent storage and replay | The tape carries the seed, so replay needs no schema change |
 | Rejecting un-ticked prices | Phase 1 normalises; `order_rejected` already has a reason field |
-| A `book_update` depth limit | Watch at milestone 12; `protocol_version` makes adding one a detectable change |
