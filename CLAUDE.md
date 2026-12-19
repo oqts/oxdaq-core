@@ -54,6 +54,7 @@ Ruff does not touch Markdown (it would reformat code blocks in docs).
 uv sync                  # also builds packages/oxdaq-engine via scikit-build-core
 uv run pytest            # uv run pytest -k book for one area
 uv run pytest tests/engine -q                  # where the engine stands
+uv run pytest tests/engine -m r1b              # spec 3.1 amendment (R1b); not blocking in CI yet
 uv run python -m tests.engine.replay F.jsonl --shrink   # minimise a failing stream
 uv run ruff check .
 uv run ruff format .

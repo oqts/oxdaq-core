@@ -73,7 +73,7 @@ Python is pinned to 3.13.
 uv run pytest tests/engine -q
 ```
 
-This is the shared correctness suite, run against each engine ([`docs/design.md`](docs/design.md) 4.5). Until the reference engine exists it reports one failure naming what to write. A failing random stream is saved to `.oxdaq/failures/`; `uv run python -m tests.engine.replay <file> --shrink` cuts it down to the fewest orders that still fail.
+This is the shared correctness suite, run against each engine ([`docs/design.md`](docs/design.md) 4.5). Until the reference engine exists it reports one failure naming what to write. The tests for spec 3.1 (replace, self-trade prevention, `best_price`) are marked `r1b`: `uv run pytest tests/engine -m r1b` shows where that amendment stands. A failing random stream is saved to `.oxdaq/failures/`; `uv run python -m tests.engine.replay <file> --shrink` cuts it down to the fewest orders that still fail.
 
 **The C++ engine** lives in `packages/oxdaq-engine`. It builds with CMake presets (`dev`, `asan`, `release`) and is packaged into the workspace by scikit-build-core ([`docs/build.md`](docs/build.md) 2.2). It needs CMake 3.25+ and Ninja (`brew install cmake ninja`); clang-format, clang-tidy and clangd come with `brew install llvm`.
 
