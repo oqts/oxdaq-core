@@ -182,7 +182,11 @@ notional    = price_units * volume            # exact
 ```
 
 Python integers do not overflow. The C++ engine uses 64-bit integers;
-`MAX_PRICE_TICKS` (3.3) keeps every product in range.
+`MAX_PRICE_TICKS` (3.3) keeps every product in range. In C++ a price is
+`Ticks` and a volume is `Volume`: two distinct types, each wrapping one
+64-bit integer, so passing one where the other belongs does not compile.
+Each allows only the operations matching needs: both compare with their
+own kind, and only `Volume` subtracts.
 
 ### 3.3 The wire boundary
 
@@ -301,7 +305,10 @@ ReferenceEngine()         # the Python engine: no arguments
 - **Bad input raises `ValueError`**: an `order_id` already resting, or
   `price_ticks` or `volume` below 1. The book is unchanged. Validation
   (5.5) means this never happens in a session; the check catches a
-  session manager bug before it corrupts a book.
+  session manager bug before it corrupts a book. The C++ core names these
+  three cases in its own `RejectReason`; the binding raises them as
+  `ValueError`. They are not the protocol's reject reasons, which belong
+  to validation and never reach the engine.
 
 - **Reference engine** (Python, 4.2). Built first; the rest of the
   system is built and run on it. Kept permanently as the test oracle and

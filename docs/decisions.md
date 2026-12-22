@@ -49,6 +49,7 @@ here, in the same pull request as the change it makes.
 | D40 | 2026-11-19 | Deterministic bots that knew fair value made one exploit the dominant strategy | No bot sees exact fair value: an informed trader gets a noisy signal, the market maker a noisy estimate. Bot parameters are distributions, drawn per round from the seed and written to the tape; the dry run covers their extremes | design 7 |
 | D41 | 2026-11-22 | The engine's time-priority field and the wire envelope's message counter were both called `seq`, so `Order.seq` read as the message's number | The engine field is `arrival_seq` (`Order`, `Resting`, the bid and ask keys, the shared suite). The wire `seq` is frozen and unchanged; the engine had not been written, so nothing else moved | design 4.2, 4.5 |
 | D42 | 2026-12-10 | `Order` left `eq` at its default, so two distinct orders with equal fields compared equal and an order was unhashable, though the engine treats each order as an entity | `Order` is `@dataclass(slots=True, eq=False)`: `==` is identity. Book removal is unaffected, since `SortedList.remove` narrows by the unique `(price, arrival_seq)` key before comparing | design 4.2 |
+| D54 | 2026-12-22 | In C++ a price and a volume would both be `int64_t`, so swapping them compiles and gives a plausible wrong trade; and "reject codes" for the C++ engine could have meant the protocol's seven reasons or the engine's own | `Ticks` and `Volume` are distinct types that do not convert to each other or to integers. The C++ `RejectReason` holds only what the engine can refuse: price below 1, volume below 1, order already resting. Python still sees `ValueError` | design 3.2, 4.5 |
 
 D1 to D10 resolved problems in the first draft of the spec; D11 to D18
 were found while writing the milestone 1 schema; D19 to D31 came from
@@ -57,4 +58,4 @@ the client; D32 and D33 from a review of what the public spec reveals;
 D34 to D37 from implementing protocol v2 and the shared engine suite;
 D38 to D40 from a review of what the rounds actually reward; D41 from
 reading the protocol against the engine design; D42 from writing the
-reference engine.
+reference engine; D54 from writing the C++ engine's types.
