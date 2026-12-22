@@ -38,7 +38,14 @@ jobs:
 
       # The shared engine suite (design 4.5). Required since milestone 2.
       - name: Engine suite
-        run: uv run pytest tests/engine
+        run: uv run pytest tests/engine -m "not r1b"
+
+      # Spec 3.1 (D47 to D49): the R1b target. Not blocking until R1b is
+      # done; then this step and the marker go, and the line above runs
+      # the whole suite again.
+      - name: Engine suite, spec 3.1 (R1b target)
+        continue-on-error: true
+        run: uv run pytest tests/engine -m r1b
 
   engine:
     # docs/build.md 2.2: Apple clang, GCC 14 and clang 18; dev and asan.
