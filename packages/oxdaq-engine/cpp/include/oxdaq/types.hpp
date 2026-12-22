@@ -17,7 +17,7 @@ inline Volume& operator-=(Volume& v1, Volume v2) {
   return v1;
 }
 
-// Ticks with ordering and subtraction operation explicitly NOT allowed
+// Prices as counts of ticks. Ordering only, NO arithmetic
 struct Ticks {
   std::int64_t value;
   friend auto operator<=>(Ticks, Ticks) = default;
