@@ -13,9 +13,8 @@ target is one class going green (``uv run pytest tests/engine -k Resting``):
 7. ``test_streams.py`` every invariant on random streams, and the engines
    compared (the differential test)
 
-Spec 3.1 adds ``ProcessResult``, ``replace``, ``best_price`` and self-trade
-prevention: ``test_spec31.py``, marked ``r1b``. Self-trade prevention is
-tested there, not here.
+``ProcessResult``, ``best_price``, self-trade prevention and ``replace`` are
+tested in ``test_replace_and_self_trade.py``.
 
 Prices are integer ticks and ids are integers (design 3, 4.2). ``F`` is a
 fill ``(maker, taker, instrument, price, volume)``; ``R`` a resting order

@@ -287,7 +287,7 @@ def _check_submit(op: Submit, outcome: Outcome, before, after, arrival_seq) -> N
     # reported as cancelled (D47).
     rests = bool(remainder) and op.type == "limit" and not self_trade_stop
     expected_cancelled = 0 if rests else remainder
-    if cancelled is not None and cancelled != expected_cancelled:
+    if cancelled != expected_cancelled:
         _fail(
             "cancelled-volume",
             f"cancelled {cancelled}, expected {expected_cancelled} "

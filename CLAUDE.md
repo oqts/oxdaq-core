@@ -54,7 +54,6 @@ Ruff does not touch Markdown (it would reformat code blocks in docs).
 uv sync                  # also builds packages/oxdaq-engine via scikit-build-core
 uv run pytest            # uv run pytest -k book for one area
 uv run pytest tests/engine -q                  # where the engine stands
-uv run pytest tests/engine -m r1b              # spec 3.1 amendment (R1b); not blocking in CI yet
 uv run python -m tests.engine.replay F.jsonl --shrink   # minimise a failing stream
 uv run ruff check .
 uv run ruff format .
@@ -117,8 +116,8 @@ The canonical list is design 8. Breaking one is a correctness bug:
 
 ## Build order
 
-Build 4. Milestone 1 is done at v2; milestone 2 (the Python reference
-engine) is current. The engine track (E1, E2)
+Build 4. Milestones 1 (at v2) and 2 (the Python reference engine) are
+done; milestone 3 (accounting and validation) is next. The engine track (E1, E2)
 depends on milestone 2 only. Do not start a milestone before the
 previous one is done. Never run a live round with untuned bots (design
 7.3).

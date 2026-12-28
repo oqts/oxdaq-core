@@ -4,9 +4,9 @@
 
 ## Now
 - The wire protocol is done at version 2, and frozen by the golden corpus.
-- The Python reference engine is done (2026-12-11): it passes the whole shared engine suite, which is now a required CI check.
+- The Python reference engine is done, including replace, self-trade prevention and `best_price` (2026-12-28): it passes the whole shared engine suite, a required CI check.
 - The C++ engine has its basic types: `Ticks`, `Volume`, `Side`, `RejectReason` and the price and volume check, with GoogleTest under dev and asan. No order book in C++ yet.
-- The spec is redesigned as an HFT venue (order-by-order feed, replace, self-trade prevention, the new client; D43 to D53), and the engine suite is extended to match. The Python engine does not have replace, self-trade prevention or `best_price` yet.
+- The spec is redesigned as an HFT venue (order-by-order feed, replace, self-trade prevention, the new client; D43 to D53). The Python engine matches it; the wire protocol is still version 2.
 
 ## Decided
 - Only the matching engine moves to C++, in process via nanobind; the Python engine stays as oracle and fallback (D19 to D24).
@@ -17,7 +17,6 @@
 
 ## Next
 - Alec: the C++ `Order` and `Fill`, which refuse bad values when they are built.
-- Alec: add replace, self-trade prevention and `best_price` to the Python engine.
 - Claude, before the accounting build: its test suite.
 
 ## Open

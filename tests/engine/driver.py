@@ -10,13 +10,6 @@ The driver plays the session manager's part and nothing more: it assigns
 each order an increasing arrival sequence (design 2.3), and a fresh one
 to every replace, which the engine uses only if the order loses priority
 (design 4.6).
-
-**Spec 3.1 transition (R1b).** Until the reference engine is reopened for
-D47 to D49, its ``process`` returns a plain list of fills. The driver
-accepts either that or a ``ProcessResult``, recording ``None`` as the
-cancelled volume for a list. The tests that need spec 3.1 are marked
-``r1b`` (``test_spec31.py``). Once ``uv run pytest tests/engine -m r1b``
-passes, the list branch in :meth:`Driver.process` and the marker go.
 """
 
 from __future__ import annotations
@@ -29,10 +22,7 @@ ENGINES: dict[str, tuple[str, str]] = {
     "py": ("oxdaq.engine", "ReferenceEngine"),
     "cpp": ("oxdaq_engine", "Engine"),
 }
-_TYPES = ("Side", "OrderType", "Order")
-# design 4.5 as amended by D47 to D49 (spec 3.1): checked by test_spec31.py.
-SPEC31_NAMES = ("ProcessResult",)
-SPEC31_METHODS = ("replace", "best_price")
+_TYPES = ("Side", "OrderType", "Order", "ProcessResult")
 
 
 class F(NamedTuple):
@@ -65,20 +55,12 @@ class B(NamedTuple):
 class Outcome(NamedTuple):
     """What ``process`` or ``replace`` did, as the suite compares it.
 
-    ``cancelled`` is the volume cancelled instead of resting (an IOC or
-    self-trade remainder), or ``None`` from an engine that predates
-    ``ProcessResult`` (D47).
+    ``cancelled`` is the volume cancelled instead of resting: an IOC or
+    self-trade remainder (D47).
     """
 
     fills: tuple[F, ...]
-    cancelled: int | None
-
-
-def spec31_missing(module, engine) -> list[str]:
-    """Names design 4.5 (spec 3.1) requires that the engine lacks."""
-    return [n for n in SPEC31_NAMES if not hasattr(module, n)] + [
-        f"{type(engine).__name__}.{m}" for m in SPEC31_METHODS if not hasattr(engine, m)
-    ]
+    cancelled: int
 
 
 class EngineMissingError(Exception):
@@ -130,7 +112,7 @@ class Driver:
         self.module, engine_cls = load(name)
         self.engine = engine_cls()
         self.arrival_seq_of: dict[int, int] = {}
-        self.cancelled_of: dict[int, int | None] = {}
+        self.cancelled_of: dict[int, int] = {}
         self.instruments_seen: set[int] = set()
         self.last_offered_seq: int | None = None
         self._arrival_seq = 0
@@ -248,9 +230,6 @@ def _fill(f) -> F:
 
 
 def _outcome(raw) -> Outcome:
-    """A ``ProcessResult``, or (before R1b) a bare list of fills."""
-    if isinstance(raw, list):  # pre-D47 engine; goes after R1b
-        return Outcome(tuple(_fill(f) for f in raw), None)
     return Outcome(tuple(_fill(f) for f in raw.fills), raw.cancelled_volume)
 
 

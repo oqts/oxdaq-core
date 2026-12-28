@@ -2,12 +2,8 @@
 equivalence gate.
 
 - ``test_every_step_keeps_the_spec``: per engine, every step of a random
-  stream of submits and cancels, each order from its own team, checked
-  against design 4.1 to 4.5 (``streams.check_step``).
-- ``test_every_step_keeps_the_spec_with_replaces_and_self_trades`` (``r1b``):
-  the same with replaces and four shared teams, so replace (4.6) and
-  self-trade prevention (4.7) are exercised. Once R1b is done it subsumes
-  the first, which can then go.
+  stream of submits, cancels and replaces, from four shared teams, checked
+  against design 4.1 to 4.7 (``streams.check_step``).
 - ``test_the_engines_agree_exactly``: the differential test. Every
   available engine runs the same stream; fills, cancel results and books
   must be exactly equal after every op. It needs two engines, so it skips
@@ -68,14 +64,11 @@ _replace = st.tuples(
 
 
 @st.composite
-def op_streams(
-    draw, max_ops: int = 80, *, shared_teams: bool = True, replaces: bool = True
-) -> list[streams.Op]:
+def op_streams(draw, max_ops: int = 80) -> list[streams.Op]:
     """Submits get ids 1, 2, ... in order; a cancel or replace names any id
     up to 80, so some hit resting orders and some hit filled, cancelled or
-    unknown ones. Without ``shared_teams`` every order is its own team, so
-    no order can meet its own team's (spec 3.0 behaviour, before R1b)."""
-    kinds = [_submit, _submit, _cancel] + ([_replace] if replaces else [])
+    unknown ones."""
+    kinds = [_submit, _submit, _cancel, _replace]
     raw = draw(st.lists(st.one_of(*kinds), min_size=1, max_size=max_ops))
     ops: list[streams.Op] = []
     next_id = 1
@@ -86,7 +79,6 @@ def op_streams(
             ops.append(Replace(*item[1:]))
         else:
             team, instrument, side, kind, price, volume = item
-            team = team if shared_teams else 1000 + next_id
             ops.append(Submit(next_id, team, instrument, side, kind, price, volume))
             next_id += 1
     return ops
@@ -106,18 +98,9 @@ def _run_or_record(ops: list[streams.Op], engines: list[str]) -> None:
         raise
 
 
-@given(ops=op_streams(shared_teams=False, replaces=False))
+@given(ops=op_streams())
 def test_every_step_keeps_the_spec(engine_name: str, ops: list[streams.Op]) -> None:
     driver_or_stop(engine_name)  # one clear line if the engine does not exist
-    _run_or_record(ops, [engine_name])
-
-
-@pytest.mark.r1b
-@given(ops=op_streams())
-def test_every_step_keeps_the_spec_with_replaces_and_self_trades(
-    engine_name: str, ops: list[streams.Op]
-) -> None:
-    driver_or_stop(engine_name)
     _run_or_record(ops, [engine_name])
 
 
