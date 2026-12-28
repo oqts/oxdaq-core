@@ -116,8 +116,8 @@ The canonical list is design 8. Breaking one is a correctness bug:
 
 ## Build order
 
-Build 4. Milestone 1 is done at v2; milestone 2 (the Python reference
-engine) is current. The engine track (E1, E2)
+Build 4. Milestones 1 (at v2) and 2 (the Python reference engine) are
+done; milestone 3 (accounting and validation) is next. The engine track (E1, E2)
 depends on milestone 2 only. Do not start a milestone before the
 previous one is done. Never run a live round with untuned bots (design
 7.3).
