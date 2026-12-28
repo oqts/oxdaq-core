@@ -49,7 +49,7 @@ class Order:
     arrival_seq: int  # arrival sequence -> enforces time priority
 
 
-# Outputs (Fill, Resting, Book)
+# Outputs (Fill, Resting, Book, ProcessResult)
 @dataclass(slots=True, frozen=True)
 class Fill:
     """A record of one match, returned by `process`."""
@@ -84,6 +84,18 @@ class Book:
 
     bids: list[Resting]
     asks: list[Resting]
+
+
+@dataclass(slots=True, frozen=True)
+class ProcessResult:
+    """Result of an order being processed - gives all of the fills.
+
+    `cancelled_volume` contains how much of the order was not filled, and did not stay
+    in the book.
+    """
+
+    fills: list[Fill]
+    cancelled_volume: int
 
 
 # Internals (_OrderBook)
@@ -137,11 +149,25 @@ class _OrderBook:
         default_factory=lambda: SortedKeyList(key=_ask_key)
     )
 
+    def get_side(
+        self, side: Side, opposite: bool = False
+    ) -> SortedKeyList[Order, tuple[int, int]]:
+        own = self.bids if side == Side.BID else self.asks
+        opp = self.asks if side == Side.BID else self.bids
+        if opposite:
+            return opp
+        else:
+            return own
+
 
 # The engine (Engine)
 class Engine(Protocol):
-    def process(self, order: Order) -> list[Fill]: ...
+    def best_price(self, instrument_id: int, side: Side) -> int | None: ...
+    def process(self, order: Order) -> ProcessResult: ...
     def cancel(self, order_id: int) -> int | None: ...
+    def replace(
+        self, order_id, price_ticks, volume, arrival_seq
+    ) -> ProcessResult | None: ...
     def snapshot(self, instrument_id: int) -> Book: ...
 
 
@@ -150,7 +176,16 @@ class ReferenceEngine:
         self._books: dict[int, _OrderBook] = {}
         self._resting_idx: dict[int, Order] = {}
 
-    def process(self, order: Order) -> list[Fill]:
+    def best_price(self, instrument_id: int, side: Side) -> int | None:
+        book = self._books.get(instrument_id)
+        if book is None:
+            return None
+        book_side = book.get_side(side)
+        if not book_side:
+            return None
+        return book_side[0].price_ticks
+
+    def process(self, order: Order) -> ProcessResult:
         if order.order_id in self._resting_idx:
             raise ValueError(f"Order {order.order_id} is already resting.")
         if order.price_ticks < 1:
@@ -165,8 +200,8 @@ class ReferenceEngine:
             book = _OrderBook()
             self._books[order.instrument_id] = book
 
-        own = book.bids if order.side == Side.BID else book.asks
-        opposite = book.asks if order.side == Side.BID else book.bids
+        own = book.get_side(order.side)
+        opposite = book.get_side(order.side, opposite=True)
 
         fills: list[Fill] = []
         while (
@@ -194,18 +229,26 @@ class ReferenceEngine:
         if order.order_type == OrderType.LIMIT and order.remaining_volume > 0:
             own.add(order)
             self._resting_idx[order.order_id] = order
+            cancelled_volume = 0
+        else:
+            cancelled_volume = order.remaining_volume
 
-        return fills
+        return ProcessResult(fills=fills, cancelled_volume=cancelled_volume)
 
     def cancel(self, order_id: int) -> int | None:
         if order_id not in self._resting_idx:
             return None
         order = self._resting_idx[order_id]
         book = self._books[order.instrument_id]
-        side = book.bids if order.side == Side.BID else book.asks
+        side = book.get_side(order.side)
         self._resting_idx.pop(order_id)
         side.remove(order)
         return order.remaining_volume
+
+    def replace(
+        self, order_id: int, price_ticks: int, volume: int, arrival_seq: int
+    ) -> ProcessResult | None:
+        raise NotImplementedError
 
     def snapshot(self, instrument_id: int) -> Book:
         book = self._books.get(instrument_id)
