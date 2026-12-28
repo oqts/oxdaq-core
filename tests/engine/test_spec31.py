@@ -278,6 +278,26 @@ class TestReplace:
         queue.replace(1, 100, 1)
         assert queue.book().bids[0] == R(1, 1, 100, 1, queue.arrival_seq_of[1])
 
+    def test_a_partly_filled_order_replaced_with_what_remains_is_a_no_op(
+        self, queue: Driver
+    ) -> None:
+        queue.submit(10, "ask", 100, 3, team=99)  # leaves 2 of order 1's 5
+        before = queue.book()
+        assert queue.replace(1, 100, 2) == Outcome((), 0)
+        assert queue.book() == before
+
+    @pytest.mark.parametrize("volume", [4, 5, 6])
+    def test_a_partly_filled_order_made_larger_goes_to_the_back(
+        self, queue: Driver, volume: int
+    ) -> None:
+        """Larger than what remains is an increase, even if it is no larger than
+        the order's original volume (design 4.5: ``volume`` is the new remaining)."""
+        queue.submit(10, "ask", 100, 3, team=99)  # leaves 2 of order 1's 5
+        assert queue.replace(1, 100, volume) == Outcome((), 0)
+        bids = queue.book().bids
+        assert ids(bids) == [2, 3, 1]
+        assert bids[-1] == R(1, 1, 100, volume, queue.last_offered_seq)
+
     def test_replace_finds_an_order_on_any_instrument(self, engine: Driver) -> None:
         engine.submit(1, "ask", 200, 7, instrument=3)
         engine.replace(1, 200, 4)

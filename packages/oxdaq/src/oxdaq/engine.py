@@ -166,7 +166,7 @@ class Engine(Protocol):
     def process(self, order: Order) -> ProcessResult: ...
     def cancel(self, order_id: int) -> int | None: ...
     def replace(
-        self, order_id, price_ticks, volume, arrival_seq
+        self, order_id: int, price_ticks: int, volume: int, arrival_seq: int
     ) -> ProcessResult | None: ...
     def snapshot(self, instrument_id: int) -> Book: ...
 
@@ -256,7 +256,32 @@ class ReferenceEngine:
     def replace(
         self, order_id: int, price_ticks: int, volume: int, arrival_seq: int
     ) -> ProcessResult | None:
-        raise NotImplementedError
+        if volume < 1:
+            raise ValueError(f"Replace {order_id} volume {volume} below 1.")
+        if price_ticks < 1:
+            raise ValueError(f"Replace {order_id} at price {price_ticks} below 1.")
+
+        if order_id not in self._resting_idx:
+            return None
+        order = self._resting_idx[order_id]
+
+        if (volume <= order.remaining_volume) and (price_ticks == order.price_ticks):
+            order.remaining_volume = volume
+            return ProcessResult(fills=[], cancelled_volume=0)
+
+        replace_order = Order(
+            order_id=order_id,
+            team_id=order.team_id,
+            instrument_id=order.instrument_id,
+            side=order.side,
+            order_type=order.order_type,
+            price_ticks=price_ticks,
+            volume=volume,
+            remaining_volume=volume,
+            arrival_seq=arrival_seq,
+        )
+        self.cancel(order.order_id)
+        return self.process(replace_order)
 
     def snapshot(self, instrument_id: int) -> Book:
         book = self._books.get(instrument_id)
