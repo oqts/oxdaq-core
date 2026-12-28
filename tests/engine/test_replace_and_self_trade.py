@@ -1,19 +1,5 @@
-"""The engine as spec 3.1 amends it: R1b. design 4.5 to 4.7, D47 to D49.
-
-Every test here is marked ``r1b``. Run them with::
-
-    uv run pytest tests/engine -m r1b
-
-A ladder, like ``test_book.py``, in the order the engine is easiest to amend:
-
-0. ``test_the_engine_has_the_spec31_interface``  the new names exist. While it
-   fails, the rest of this file skips
-1. ``TestProcessResult``  ``process`` says what it cancelled instead of resting
-2. ``TestBestPrice``      the best resting price on one side, or ``None``
-3. ``TestSelfTrade``      a team never trades with itself: cancel newest (4.7)
-4. ``TestReplace``        a size cut keeps priority; anything else re-enters (4.6)
-5. ``test_streams.py``, the ``r1b`` stream test: every step of random streams
-   with replaces and shared teams
+"""``ProcessResult``, ``best_price``, self-trade prevention and replace.
+design 4.5 to 4.7, D47 to D49.
 
 ``F`` is a fill ``(maker, taker, instrument, price, volume)``; ``R`` a resting
 order ``(order_id, team, price, remaining, arrival_seq)``.
@@ -21,22 +7,11 @@ order ``(order_id, team, price, remaining, arrival_seq)``.
 
 import pytest
 
-from tests.engine.driver import Driver, F, Outcome, R, spec31_missing
-
-pytestmark = pytest.mark.r1b
+from tests.engine.driver import Driver, F, Outcome, R
 
 
 def ids(side) -> list[int]:
     return [r.order_id for r in side]
-
-
-def test_the_engine_has_the_spec31_interface(engine: Driver) -> None:
-    missing = spec31_missing(engine.module, engine.engine)
-    if missing:
-        pytest.fail(
-            "spec 3.1 (D47 to D49): write " + ", ".join(missing) + " (design 4.5)",
-            pytrace=False,
-        )
 
 
 class TestProcessResult:
