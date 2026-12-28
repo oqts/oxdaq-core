@@ -1,6 +1,6 @@
 # OXDAQ design
 
-Spec 3.0, 2026-11-19. How the exchange works and why. The decisions
+Spec 3.1, 2026-12-17. How the exchange works and why. The decisions
 behind each choice are in [`decisions.md`](decisions.md).
 
 ## 1. Purpose
@@ -20,21 +20,39 @@ competition rounds and a strategy incubator.
 
 ### 1.1 What participants practise
 
-**Trading a realistic multi-instrument market in which every edge comes
-from information or modelling a real trader would have, never from
-knowing how the bots work.** Each instrument has a latent fair value
-that evolves over the round and is never broadcast. When the bots know
-the true price and behave the same way every round, studying the bots
-beats studying the market and every strategy converges on that one
-trick. So the market is built to hold several genuinely different edges
-at once:
+**HFT thinking without the hardware.** OXDAQ is a small electronic
+venue that behaves like a real one where it matters to a fast trader:
+an order-by-order market data feed (2.5), price-time priority with the
+real-exchange rules for replacing an order (4.6), self-trade prevention,
+post-only orders and optional maker-taker fees. What a student with a
+retail API account never gets (a full order-level feed, a visible queue
+position, a venue where reacting first pays) is the point.
+
+**For now a round also tests each team's network.** Time is continuous
+and the exchange does nothing to equalise latency, so distance to the
+server, wifi against a cable, and jitter all count alongside the
+algorithm. Judging the algorithm alone needs strategies hosted on the
+society's own machines (1.2).
+
+**An open sandbox: be as profitable as possible, and no single strategy
+dominates.** Each instrument has a hidden fair value that is never
+broadcast and **reaches the book only through informed traders'
+orders**. Market makers are blind to it (7.2), so the mid moves only as
+far as informed flow forces it, and the price is formed by the market,
+participants included. Several genuinely different edges are live at
+once, and per-round knobs (fees 5.8, bot parameters 7.4) keep any one
+of them from dominating:
 
 | Edge | Comes from | Wins with |
 | --- | --- | --- |
-| Market making under adverse selection | Informed bots trading on a noisy private signal of fair value; a market maker whose own view is noisy (7.2) | Inventory control, quote skew, spotting toxic flow |
-| Relative value | Instruments with an explicit link: an index whose fair value is a weighted basket of others, or a cointegrated pair (6.3) | Modelling the link, not speed |
-| News to interpret | Scheduled announcements with a consensus forecast and a noisy actual; fair value moves with the surprise, not the headline | Reading the number well; the rate limit (5.5) stops it becoming a speed race |
-| Order flow | Emerges once informed flow exists: book imbalance and trade flow become predictive, as on real exchanges | Short-horizon signals |
+| Market making under adverse selection | Informed flow picking off stale quotes; the maker rebate when fees are on | Inventory control, quote skew, queue position, spotting toxic flow in the order-level feed |
+| Short-horizon signals | Informed flow leaves footprints: book imbalance, trade flow, cancels, all visible order by order | Reading the feed |
+| Relative value and lead-lag | Linked instruments: a basket and its constituents, a pair, an instrument whose value follows another's events after a lag (6.3) | Modelling the link, and reacting to it first |
+| News to interpret | Announcements whose surprise moves fair value | Reading the number well and fast |
+
+**The engine's behaviour is fixed.** Variety comes from instruments,
+markets, edges and round parameters, not from changing how matching
+works.
 
 **Signal research is done offline**, the way quants do it: past trade
 tapes are published as datasets ([`operations.md`](operations.md) 2),
@@ -47,17 +65,29 @@ rather than a script (7.2), and scoring values open positions at the
 true price (operations 1), so neither a bot's quirks nor an end-of-round
 trick can decide a round.
 
-Rounds run as a curriculum (operations 1.2): market making, market
-making against informed traders, relative value, news, then a mixed
-final round where every edge is live and strategies specialise.
+Rounds run as a curriculum (operations 1.2). The curriculum is a layer
+on top of the venue and is redesigned separately, once this design is
+settled: what each round tests, and example strategies at several
+levels of complexity.
 
 ### 1.2 To specify before it is built
 
-Agreed in principle (D38), each needing its own spec change:
+Agreed in principle (D38, D43 to D52), each needing its own spec change:
 
-- **The index or pair instrument** (6.3): how a basket's fair value and
-  weights are configured, and how participants learn the weights.
-  Before milestone 5, since it is price process.
+- **Hosted strategies** (D51, Phase 2): every team's code in an
+  identical sandbox on society compute, connected locally, so the
+  network drops out and only the algorithm (and, on equal hardware, its
+  speed) is judged. Latency tiers come after it. Considered and not
+  taken for Phase 1: padding each connection to a common latency
+  (gameable by answering the measurement late, and jitter survives it),
+  and a logical clock that collects orders in short windows and shuffles
+  each window with the seed before matching (fair for anyone within the
+  window and needs no engine change, but the market moves in steps; the
+  fallback if network differences turn out to matter).
+- **Linked instruments** (6.3): how a basket's fair value and weights
+  are configured and how participants learn the weights; the pair; the
+  lead-lag link and its lag distribution. Before milestone 5, since it
+  is price process.
 - **The news calendar:** how consensus and actual reach participants.
   `news_event` carries only a headline, so either the numbers go in
   headline text (no protocol change) or structured fields arrive as
@@ -85,11 +115,11 @@ session state is in memory, and the trade tape is the only persistence.
 | --- | --- |
 | Matching engine | Price-time priority order book, one per instrument. Synchronous, no I/O. A Python reference and a C++ implementation behind one interface (4.5) |
 | Session manager | Round lifecycle, instrument configs, accounting, validation, the order queue, the mapping between protocol string ids and engine integer ids |
-| WebSocket gateway | One coroutine per connection. Authenticates, decodes, validates and reserves, enqueues, broadcasts |
-| Price process | Latent fair values on a 1 second tick. Feeds bots through in-process state only |
+| WebSocket gateway | One coroutine per connection. Authenticates, decodes, validates and reserves, enqueues, publishes the market data feed (2.5) |
+| Price process | Hidden fair values that change only at events drawn from the seed (6.5). Feeds informed bots through in-process state only |
 | Bot manager | Runs bot coroutines that connect over localhost with the participant protocol |
 | Trade tape writer | Writes the round's export bundle at round end |
-| `oqts-client` | PyPI package: the synchronous `Exchange` over an async core, `oqts.aio` |
+| `oqts-client` | PyPI package: the `Exchange` (a `poll` loop over one ordered event stream, non-blocking orders) over an async core, `oqts.aio` |
 | Dashboards | One web app: student view and admin view, each a protocol client |
 
 The matching engine is stateful (it holds every resting order) but free
@@ -107,9 +137,15 @@ async def order_loop():
         msg, connection = await order_queue.get()
         match msg:
             case SubmitOrder():
-                fills = engine.process(msg.order)   # IOC remainder cancelled here
-                apply_fills(fills)
-                await broadcast_fills_and_ticks(fills)
+                if would_cross_post_only(msg.order):    # 4.1, checked against the
+                    cancel_unprocessed(msg.order)       # top of book; never reaches
+                else:                                   # the engine
+                    result = engine.process(msg.order)  # IOC or STP remainder cancelled here
+                    apply_fills(result.fills)
+                    await broadcast_fills_and_ticks(result.fills)
+            case ReplaceOrder():
+                result = engine.replace(...)            # 4.6
+                apply_replace(result)
             case CancelOrder():
                 cancelled = engine.cancel(msg.order_id)
                 release_reservations(cancelled)
@@ -119,7 +155,7 @@ async def order_loop():
                     release_reservations(engine.cancel(order_id))
             case AdminCommand():
                 apply_admin(msg)                     # start, end, cancel team orders
-        await broadcast_book_update(msg.instrument_ids)
+        await publish_feed_events(msg.instrument_ids)  # 2.5, never coalesced
 ```
 
 Time priority is queue arrival order: each order gets an integer arrival
@@ -155,6 +191,45 @@ reservation in the same synchronous step, with no `await` between them.**
 Cancels are the mirror image: reservations are released **in the
 consumer**, after the book removal succeeds, never on receipt. Reserving
 early and releasing late both err on the safe side.
+
+### 2.5 Market data: the order-by-order feed
+
+Market data is one feed, **order by order** (what exchanges call market
+by order, level 3; Nasdaq's ITCH is the model). It replaces the
+aggregated `book_update` snapshot from protocol v3 (build 4). Every
+change to a book is an event, numbered per instrument:
+
+| Event | Carries |
+| --- | --- |
+| Add | public order id, side, price, volume |
+| Cancel | public order id, volume removed (all, or part on a size reduction) |
+| Execute | resting public order id, volume, and the trade (the old `trade_tick`) |
+| Replace | old public id, new public id, price, volume (a re-entry, 4.6) |
+
+1. **Public ids are anonymous.** Each order gets a random public id,
+   unrelated to the id its owner holds and to its team, so the feed
+   identifies no team and no bot (invariant 8). Owners learn their own
+   orders' public ids in their acks, so they can find themselves in the
+   queue.
+2. **Complete and sequenced.** Every event reaches every connection, in
+   order, never coalesced or dropped (invariant 13). A gap in an
+   instrument's sequence means a client missed something: it asks for a
+   snapshot of that book at sequence `n` and applies events from `n + 1`.
+3. **No connection is favoured.** Every connection is sent each event
+   in the same publish pass, in the same order.
+4. **Your fill comes before the public trade.** For each match the
+   server sends the private fill to both counterparties before the
+   public execute event, so a participant always learns of its own fill
+   before the book shows it. Real venues, with separate order and
+   market data connections, do not promise this; one connection lets
+   OXDAQ promise it.
+5. **The client rebuilds the book** (client 2): beginners call
+   `get_book()` and never handle a feed event; `queue_ahead()` gives the
+   volume ahead of an order; the events themselves come out of `poll`
+   for anyone writing their own feed handler.
+
+The feed's fan-out to every connection is the expected bottleneck at 80
+participants, measured in milestones 4 and 12.
 
 ## 3. Numbers
 
@@ -215,11 +290,18 @@ asks by price ascending, each then by arrival sequence. An incoming order
 that crosses the spread matches against resting orders in priority order
 until it is filled or nothing matchable remains.
 
-Two order types:
+Three order types:
 
 - **Limit:** any unmatched remainder rests.
 - **IOC** (immediate or cancel): matches identically; the remainder is
   cancelled at once and never enters the book.
+- **Post-only:** rests, or is cancelled whole if it would cross. Checked
+  in the order loop against the opposite best price before the engine is
+  called (2.3), so the engine itself knows only limit and IOC. A
+  post-only order never pays a taker fee (5.8).
+
+Two rules apply to every match: **self-trade prevention** (4.7) and the
+**replace rules** (4.6).
 
 ### 4.2 Data structures (reference engine)
 
@@ -258,8 +340,11 @@ gets price improvement; the maker's limit is honoured exactly.
 ### 4.4 Partial fills
 
 One order may match several resting orders across several levels. Each
-match produces a `fill` to both counterparties and a public `trade_tick`
-to everyone ([`protocol.md`](protocol.md) 6, 7).
+match produces a `fill` to both counterparties and an execute event on
+the public feed (2.5). In every fill the resting order is the **maker**
+and the incoming order the **taker**; `Fill` already names both, so the
+liquidity flag on a fill and its fee (5.8) need nothing more from the
+engine.
 
 ### 4.5 Two implementations
 
@@ -277,9 +362,15 @@ Fill                      # maker_order_id, taker_order_id, instrument_id,
 Resting                   # order_id, team_id, price_ticks, remaining_volume, arrival_seq
 Book                      # bids, asks: list[Resting], each best first
 
+ProcessResult             # fills: list[Fill], in match order
+                          # cancelled_volume: int (IOC or STP remainder; 0 if none)
+
 class Engine(Protocol):
-    def process(self, order: Order) -> list[Fill]: ...
+    def process(self, order: Order) -> ProcessResult: ...
     def cancel(self, order_id: int) -> int | None: ...
+    def replace(self, order_id: int, price_ticks: int, volume: int,
+                arrival_seq: int) -> ProcessResult | None: ...
+    def best_price(self, instrument_id: int, side: Side) -> int | None: ...
     def snapshot(self, instrument_id: int) -> Book: ...
 
 ReferenceEngine()         # the Python engine: no arguments
@@ -288,15 +379,24 @@ ReferenceEngine()         # the Python engine: no arguments
 - **One engine holds every instrument's book.** `cancel` takes only an
   id, so the engine keeps an id index. A book exists from its first
   order; the snapshot of an instrument never seen is empty.
-- **`process`** returns the fills in match order. An IOC's cancelled
-  remainder is not returned: it is `order.volume` minus the filled
-  volume, which the session manager computes for its `cancel_ack`.
+- **`process`** returns the fills in match order and the volume it
+  cancelled instead of resting: an IOC's remainder, or the remainder
+  stopped by self-trade prevention (4.7). Whatever was neither filled
+  nor cancelled rests. (Before D47 the caller derived the IOC remainder;
+  self-trade prevention means a limit order's remainder can be
+  cancelled too, so the engine now says.)
+- **`replace`** applies the rules of 4.6 and returns `None` if the id is
+  not resting. `volume` is the new remaining volume; `arrival_seq` is
+  used only if the order loses priority.
+- **`best_price`** is the best resting price on one side, or `None` if
+  that side is empty: the post-only check (4.1) without copying a
+  snapshot.
 - **`cancel`** returns the remaining volume it removed, or `None` if the
   id is not resting (never seen, filled, cancelled, or an IOC). `None` is
   not an error.
 - **`snapshot`** lists every resting order in priority order, so two
   engines with equal snapshots have equal queues, not just equal levels.
-  `book_update` aggregates levels outside the engine. A snapshot is a
+  Aggregated levels are built outside the engine. A snapshot is a
   value: later activity does not change it.
 - **Bad input raises `ValueError`**: an `order_id` already resting, or
   `price_ticks` or `volume` below 1. The book is unchanged. Validation
@@ -323,8 +423,8 @@ it isolates less than it seems, and it needs a second internal protocol.
 **The equivalence gate.** The C++ engine may run a live round only when:
 
 1. the shared correctness suite passes against both engines;
-2. a differential test passes: random streams of submits and cancels
-   across instruments, through both engines, give exactly equal fills in
+2. a differential test passes: random streams of submits, cancels and
+   replaces across instruments and teams, through both engines, give exactly equal fills in
    the same order and exactly equal books (everything is integer, so
    equal means equal);
 3. both pass again against an AddressSanitizer and
@@ -332,6 +432,34 @@ it isolates less than it seems, and it needs a second internal protocol.
 
 **Selection** is configuration, `engine = "py" | "cpp"`, read at start.
 Both engines always ship, so falling back needs no deploy.
+
+### 4.6 Replacing an order
+
+The real-exchange convention: **a change that only takes risk off keeps
+the order's place; anything else is a cancel and a new order.**
+
+| Change | Priority | Engine |
+| --- | --- | --- |
+| Volume down, price unchanged | Kept | Remaining volume reduced in place; `arrival_seq` unchanged |
+| Price changed, or volume up | Lost | Removed and re-entered with the new `arrival_seq`; it may cross and match, as any incoming order does |
+| Neither | Unchanged | No-op |
+
+A replaced order keeps its owner's `order_id`; on the public feed a
+re-entry gets a new public id (2.5). Replacing to zero volume is a
+cancel and is refused as bad input; the order loop sends a cancel
+instead.
+
+### 4.7 Self-trade prevention
+
+**A team never trades with itself.** When an incoming order reaches a
+resting order of the same team, matching stops there and the incoming
+order's remainder is cancelled (**cancel newest**). Fills against
+other teams' orders ahead of it in priority stand. The rule applies per
+team across all its connections, using `team_id` on each order, and to
+re-entries by `replace` as well as new orders.
+
+It stops a team printing trades with itself, which would move the last
+price and, with fees on, collect rebates for nothing.
 
 ## 5. Accounting
 
@@ -378,7 +506,10 @@ Two properties make this cheap:
 
 ### 5.4 Buying power
 
-For buys: `notional <= cash - reserved_cash`.
+For buys: `notional + max_taker_fee <= cash - reserved_cash`, where
+`max_taker_fee` is the taker fee on the full volume (zero when fees are
+off, or for post-only orders, which cannot take). Reserving the worst
+case means fees can never take a team's cash below zero.
 
 Short sale proceeds credit cash and so fund later purchases: real
 cross-instrument leverage. **This is deliberate.** With both position
@@ -406,15 +537,23 @@ rounding up would reserve more cash than was checked.
 | Instrument known | Configured for this session | `unknown_instrument` |
 | Price | `1 <= price_ticks <= MAX_PRICE_TICKS`, after normalising | `invalid_price` |
 | Volume | `volume >= lot_size` and `volume % lot_size == 0` | `invalid_volume` |
-| Buying power (buys) | `notional <= cash - reserved_cash` | `insufficient_buying_power` |
+| Buying power (buys) | `notional + max_taker_fee <= cash - reserved_cash` (5.4) | `insufficient_buying_power` |
 | Long bound (buys) | `position + open_buy_volume + volume <= limit` | `position_limit_breached` |
 | Short bound (sells) | `position - open_sell_volume - volume >= -limit` | `position_limit_breached` |
 
 **Rate limit.** Each connection has a token bucket for order messages
-(submits and cancels together), refilled at `max_order_msgs_per_s` from
-the round config (default 25) with an equal burst. Over budget, the
-message is refused with `rate_limited`; the connection stays open. Bots
-have the same budget, since anything else would be a timing tell.
+(submits, replaces and cancels together), refilled at
+`max_order_msgs_per_s` from the round config with an equal burst. Over
+budget, the message is refused with `rate_limited`; the connection stays
+open. Bots have the same budget, since anything else would be a timing
+tell. **It guards the server, nothing more:** the default is set at the
+milestone 4 load test to bind only a client that is spamming, never a
+fast strategy (D51). OXDAQ has no message-to-trade ratio.
+
+**Replace** is validated like a new order on whatever it adds: a higher
+buy price or a larger volume is checked and reserved for the difference
+in the gateway, in one synchronous step (2.4). A reduction is released
+in the consumer once the engine has applied it, like a cancel.
 
 `lot_size` is enforced, not rounded: rounding a volume changes risk.
 Phase 1 configs use `lot_size: 1`.
@@ -425,13 +564,17 @@ Phase 1 configs use `lot_size: 1`.
 | --- | --- |
 | Buy accepted | `reserved_cash += notional`; `open_buy_volume[i] += volume` |
 | Sell accepted | `open_sell_volume[i] += volume` |
-| Buy fill | `cash -= fill_notional`; `reserved_cash -= order_price_notional`; `positions[i] += f`; `open_buy_volume[i] -= f` |
-| Sell fill | `cash += fill_notional`; `positions[i] -= f`; `open_sell_volume[i] -= f` |
+| Buy fill | `cash -= fill_notional + fee`; `reserved_cash -= order_price_notional + reserved_fee`; `positions[i] += f`; `open_buy_volume[i] -= f` |
+| Sell fill | `cash += fill_notional - fee`; `positions[i] -= f`; `open_sell_volume[i] -= f` |
+| Replace | Reservations adjusted for the difference (5.5) |
 | Cancel, IOC remainder, disconnect sweep | Release `reserved_cash` and `open_*_volume` for the remaining volume |
 | Round end | Queue drained, all open orders cancelled, reservations released, state locked |
 
 On a buy fill, `cash` falls by the **fill** price and `reserved_cash` by
 the **order** price, so price improvement returns to buying power.
+`fee` is the taker fee for `f` lots, or minus the maker rebate (5.8);
+`reserved_fee` is the taker fee reserved for those `f` lots (5.4),
+released whichever side of the fill the order was on.
 
 ### 5.7 The server is the source of truth
 
@@ -439,14 +582,44 @@ Every `fill` carries the participant's cash and full position map after
 the fill. The client overwrites its cache from them, so it cannot drift.
 Client-side estimates never feed validation.
 
+### 5.8 Fees
+
+**Off by default.** A round config may set a maker-taker schedule, a
+knob for keeping any one strategy from dominating (1.1):
+
+| Field | Meaning |
+| --- | --- |
+| `taker_fee` | Accounting units per lot, paid by the incoming order's team |
+| `maker_rebate` | Accounting units per lot, paid to the resting order's team |
+
+1. **Integers per lot**, never a percentage, so every total stays exact
+   and the score is reproducible from the tape (invariant 4).
+2. **Config load requires `0 <= maker_rebate < taker_fee`** when fees are
+   on: two teams trading with each other then always lose money in
+   total, so nobody can farm rebates. Self-trade prevention (4.7) covers
+   a team trading with itself.
+3. **Fees are cash.** They change `cash` on each fill, so cash P&L and
+   the score (operations 1) include them with no special case.
+4. Every fill reports its liquidity (`maker` or `taker`) and its fee
+   (protocol v3).
+
 ## 6. Price process
 
 ### 6.1 Fair values
 
-Each instrument has a latent fair value. Bots quote around it;
-participants cannot see it. Fair values are floats: they never enter the
-book, the accounting or the wire. A bot converts fair value to integer
-ticks at the moment it quotes.
+Each instrument has a hidden fair value. Nobody sees it: not the
+participants, not the market makers. **It reaches the book only through
+informed traders' orders** (7.2), so the market's price follows it only
+as far as informed flow forces it to. Fair values are floats: they
+never enter the book, the accounting or the wire. A bot converts its
+estimate to integer ticks at the moment it trades.
+
+Derived from fair value, and nothing else is:
+
+1. informed traders' signals (7.2);
+2. news: the surprise in an announcement (1.2);
+3. linked instruments' values (6.3);
+4. the scoring mark, the final fair value (operations 1).
 
 ### 6.2 Market factor
 
@@ -457,22 +630,37 @@ loading instead of a correlation matrix:
 dS_i = mu_i dt + sigma_i (rho_i dW_market + sqrt(1 - rho_i^2) dW_i)
 ```
 
-`dW_market` is shared by every instrument in a tick; `dW_i` is
+`dW_market` is shared by every instrument in a step; `dW_i` is
 idiosyncratic; `rho_i` is in [-1, 1].
 
 ### 6.3 Processes
 
+A fair value moves in two ways, both at **events**, never on a clock:
+
+- **Background steps:** frequent, small, at Poisson-timed instants
+  (rate `step_rate`), so the value drifts in a way that looks continuous.
+  Each step applies the base process's **exact** transition over the
+  time since the last step, which exists in closed form for both:
+
 | Process | Parameters | Use |
 | --- | --- | --- |
 | GBM | `mu, sigma, rho` | Standard equity |
-| GBM with jumps | `mu, sigma, rho, jump_times, jump_sizes` | Scheduled or admin-triggered shocks, news rounds |
-| Ornstein-Uhlenbeck | `theta, mu_bar, sigma, rho` | Mean reverting. Market-making rounds and the practice exchange |
+| Ornstein-Uhlenbeck | `theta, mu_bar, sigma, rho` | Mean reverting. The practice exchange |
 
-**Linked instruments** (1.1, relative value) are planned but not yet
-specified (1.2): an index whose fair value is the weighted sum of its
-constituents' fair values, or a cointegrated pair. A process that
-switches unannounced between trending and mean-reverting regimes waits
-for Phase 2 (build 5).
+- **Information events:** rare, at Poisson-timed instants (rate
+  `event_rate`), a jump with size drawn from `jump_sigma`, optionally
+  correlated across instruments through the market factor. These are
+  what informed traders learn about first (7.2), and what news reports.
+  Scheduled jumps (`jump_times`, `jump_sizes`) remain for admin-planned
+  shocks.
+
+Because every interval is random, nobody can trade on a clock boundary.
+
+**Linked instruments** (1.1) are planned but not yet specified (1.2): a
+basket whose fair value is the weighted sum of its constituents', a
+pair, and a lead-lag link, where one instrument's information events
+reach another's value after a lag. A process that switches unannounced
+between trending and mean-reverting regimes waits for Phase 2 (build 5).
 
 ### 6.4 Instrument configuration
 
@@ -480,7 +668,7 @@ for Phase 2 (build 5).
 @dataclass
 class InstrumentConfig:
     id: str
-    process: Literal["GBM", "GBM_jump", "OU"]
+    process: Literal["GBM", "OU"]
     S0: float                  # starting fair value
     mu: float                  # drift, annualised
     sigma: float               # volatility, annualised
@@ -488,17 +676,27 @@ class InstrumentConfig:
     tick_size: float           # exact multiple of 1/10000
     lot_size: int              # 1 in Phase 1
     position_limit: int        # both directions
-    jump_times: list[float]    # GBM_jump: seconds since start
-    jump_sizes: list[float]    # GBM_jump: fractional, 0.05 = +5%
+    step_rate: float           # background steps per second
+    event_rate: float          # information events per second
+    jump_sigma: float          # information event size, fractional
+    jump_times: list[float]    # scheduled jumps: seconds since start
+    jump_sizes: list[float]    # scheduled jumps: fractional, 0.05 = +5%
     theta: float               # OU: reversion speed
     mu_bar: float              # OU: long-run mean
 ```
 
-### 6.5 Tick rate and secrecy
+### 6.5 Time and secrecy
 
-An asyncio task advances every fair value once a second by
-`dt = 1 / 252 / 6.5 / 3600` (one second of trading time, annualised).
-Fair values reach bots through in-process shared state. **They are never
+There is no fixed tick. The whole schedule of steps and events is drawn
+from the session seed (6.7), and an asyncio task applies each one at its
+time. Between events a fair value is constant, so **reading it consumes
+no randomness**: however often or rarely bots look, the same seed gives
+the same path, and a round replays exactly. (Sampling the process
+afresh at every read would make the path depend on when bots happened
+to look.) Parameters stay annualised: an interval of `t` seconds is
+`t / (252 * 6.5 * 3600)` years.
+
+Fair values reach informed bots through in-process shared state. **They are never
 sent over the network, in any message, under any condition.** After the
 session ends, each instrument's final fair value is written to the trade
 tape for scoring (operations 1), as the seed is (6.7).
@@ -507,10 +705,11 @@ tape for scoring (operations 1), as the seed is (6.7).
 
 A fair value at or below zero makes bots quote prices the gateway
 rejects, and the market maker silently stops. GBM cannot reach zero;
-GBM with a jump `<= -1.0` can; OU can, since it is additive. OU matters
+a jump `<= -1.0` can; OU can, since it is additive. OU matters
 most because the practice exchange runs it for days.
 
-1. Config load rejects any `jump_size <= -1.0`.
+1. Config load rejects any scheduled `jump_size <= -1.0`, and drawn
+   jumps are floored above `-1.0`.
 2. Config load rejects OU unless `mu_bar - 4 * sigma / sqrt(2 * theta) > 0`
    (four stationary standard deviations above zero).
 3. At runtime every fair value is floored at one tick, and **a hit floor
@@ -533,8 +732,8 @@ fair values**. The seed is therefore treated as a secret key.
 4. **Never sent during the session**, to anyone, admin connections
    included. It is written to the trade tape at session end, so a round
    can be replayed and audited; a finished round's seed protects nothing.
-5. Every random stream in the session (each instrument, the market
-   factor, the noise traders) is a child of that one seed via
+5. Every random stream in the session (each instrument's steps and
+   events, the market factor, each bot) is a child of that one seed via
    `numpy.random.SeedSequence.spawn`, so one seed replays everything and
    no stream can be predicted from another.
 
@@ -558,12 +757,13 @@ to an admin-only file that is never published
 
 | Type | Behaviour |
 | --- | --- |
-| Market maker | Quotes around its own **noisy** estimate of fair value, requotes on a schedule, shrinks and skews quotes as inventory grows |
-| Informed trader | Receives a noisy private signal of fair value and trades when the book disagrees with it. Quoting too tight a spread loses money to it |
-| Trend follower | Trades in the direction of fair value momentum over a lookback window |
+| Market maker | **Blind:** no view of fair value at all. Quotes from the order flow it sees and its inventory, widens after toxic fills, shrinks and skews as inventory grows |
+| Informed trader | Learns about information events, with noise and a delay drawn per bot, and trades when the book disagrees with what it knows. Quoting too tight a spread loses money to it. **The only path from fair value to the book** |
+| Trend follower | Trades in the direction of the market price's momentum over a lookback window |
 | Noise trader | Random limit orders near the book, randomly cancelled |
 
-No bot sees the exact fair value. Every bot's noise is drawn from a child
+No bot sees the exact fair value, and only informed traders see it at
+all. Every bot's noise is drawn from a child
 stream of the session seed (6.7), so a round replays exactly.
 
 Implementations and parameter distributions live in the private
@@ -604,7 +804,9 @@ Breaking any of these is a correctness bug.
 11. **The two engines are equivalent:** exactly equal fills and books (4.5).
 12. **Orders belong to their connection** and are swept, through the
     queue, when it closes ([`protocol.md`](protocol.md) 2).
-13. **`trade_tick` is never coalesced or dropped** ([`protocol.md`](protocol.md) 7).
+13. **The market data feed is complete:** no event is coalesced or
+    dropped (2.5).
 14. **Seeds are secret until the session ends:** generated by the
     server from a secure source, never derived, supplied or reused (6.7).
 15. **In memory only.** The trade tape is the only persistence.
+16. **A team never trades with itself** (4.7).

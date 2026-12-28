@@ -1,6 +1,6 @@
 # The Python client
 
-Spec 3.0, 2026-11-19. `oqts-client`, the library participants write
+Spec 3.1, 2026-12-17. `oqts-client`, the library participants write
 strategies with.
 
 A strategy is a plain script or notebook: connect, then loop, reading
@@ -18,82 +18,187 @@ python my_strategy.py
 
 ## 2. The `Exchange` object
 
+One rule to learn: **each pass of your loop, poll, then decide.** The
+exchange keeps sending; your program catches up with `poll` when it is
+ready, and nothing you read changes in between.
+
 ```python
-from oqts import Exchange
+from oqts import Exchange, Fill, News
 
 ex = Exchange(host="oxdaq.oqts.org")   # token from $OQTS_TOKEN, or token=
-ex.connect()                           # authenticates; returns once state is loaded
+ex.connect()                           # authenticates; returns once your view is loaded
 
-# State: local cache reads, never a network call
-ex.get_instruments()      # dict[str, Instrument]: tick_size, lot_size, position_limit
-ex.round_active()         # bool
-ex.time_remaining()       # seconds, or None on the practice exchange
-ex.get_book(iid)          # Book: .bids, .asks best first; .best_bid, .best_ask, .mid, .spread
-ex.get_positions()        # dict[str, int], every instrument present
-ex.get_cash()             # float, authoritative as of the last fill
-ex.get_pnl()              # float, indicative (below)
-ex.get_outstanding_orders(iid=None)   # dict[str, Order]
-ex.connected()            # bool
-
-# Orders: each blocks until the server answers
-r = ex.insert_order(iid, price=99.5, volume=5, side="bid", order_type="limit")
-r.accepted, r.order_id, r.price, r.reason      # price after tick rounding
-ex.cancel_order(r.order_id)                    # CancelResponse
-ex.cancel_all(iid=None)                        # every resting order
-
-# Events since your last call, oldest first
-ex.poll_new_trades(iid=None)          # list[Fill]: your fills
-ex.poll_new_trade_ticks(iid=None)     # list[TradeTick]: every public trade
-ex.poll_news()                        # list[News]
-
-ex.wait_for_update(timeout=None)      # block until anything changes; True if it did
-ex.disconnect()
+while ex.round_active():
+    for event in ex.poll(timeout=0.5): # apply everything new, in order, and return it
+        match event:                   # optional: react to particular events
+            case Fill():
+                print("filled", event.volume, "at", event.price)
+            case News():
+                ...
+    book = ex.get_book("ABC")          # then decide once, on the up-to-date view
+    ...
+    order = ex.send_order("ABC", price=99.5, volume=5, side="bid")   # returns at once
 ```
 
-A typical strategy:
+### 2.1 Moving forward: `poll`
+
+`ex.poll(timeout=0.5)` applies every message received since the last
+call to your view, in arrival order, and returns them as a list of
+events.
+
+| Inbox when you call it | What happens |
+| --- | --- |
+| Messages waiting | Returns at once with all of them |
+| Empty | Waits until something arrives, then returns at once |
+| Empty for the whole `timeout` | Returns an empty list |
+
+- **Your view moves only at `poll`.** Between two calls, the book,
+  positions, cash and the status of every order are frozen and agree
+  with each other, so a decision never sees the market change under it.
+- **One pass per poll, not per event.** If thirty events arrive while
+  your code is deciding, the next `poll` returns all thirty and your
+  loop decides once. Busy markets cannot make a strategy fall behind or
+  flood the exchange.
+- **`timeout` is only the longest wait when nothing has arrived**: a
+  heartbeat, so a quiet market still runs your loop (to pull stale
+  quotes, say). `timeout=None` waits for as long as it takes; `timeout=0`
+  never waits and spins a CPU core, which is what real systems do on a
+  dedicated core and what a laptop should not.
+- The end of the round is an event, so `poll` returns then and
+  `round_active()` turns false.
+
+### 2.2 Reading the view
+
+Local reads, never a network call:
 
 ```python
-while ex.round_active():
-    book = ex.get_book("ABC")
-    if book.best_bid and book.best_ask:
-        ...                                    # decide, then insert or cancel
-    for fill in ex.poll_new_trades("ABC"):
-        ...
-    ex.wait_for_update(timeout=1.0)
+ex.round_active()             # bool
+ex.time_remaining()           # seconds, or None on the practice exchange
+ex.get_instruments()          # dict[str, Instrument]: tick_size, lot_size, position_limit
+ex.get_book(iid)              # Book, rebuilt from the feed: .bids, .asks best first;
+                              #   .best_bid, .best_ask, .mid, .spread
+ex.queue_ahead(order)         # volume ahead of your order at its price
+ex.get_positions()            # dict[str, int], every instrument present
+ex.get_cash()                 # float, authoritative as of the last fill
+ex.get_pnl()                  # float, indicative (below)
+ex.get_open_orders(iid=None)  # list[Order] whose is_open is True
+ex.connected()                # bool
 ```
 
-- **Arguments after the instrument are keyword-only,** so an order reads
-  as what it does. `side` takes `"bid"`/`"ask"` or `Side`; `order_type`
-  takes `"limit"`/`"ioc"` or `OrderType`.
-- **`insert_order` blocks for one round trip** and returns the ack or the
-  rejection. The `order_id` can be cancelled at once.
-- **An IOC that does not fully fill** reports its unfilled volume as
-  `r.cancelled_volume` once matching completes.
-- **`get_pnl()` is indicative:** the change in cash plus open positions
-  at each instrument's last trade price. The competition values open
-  positions at the true fair value, revealed only after the round
-  ([`operations.md`](operations.md) 1), so `get_pnl()` is your best live
-  estimate of the score, not the score.
-- **`wait_for_update` is the recommended pause.** It returns as soon as a
-  book, fill, trade or news item arrives. A loop that never pauses meets
-  the rate limit.
-- **Works in Jupyter:** every call is synchronous.
+The book is rebuilt from the order-by-order feed ([`design.md`](design.md)
+2.5), with sequence gaps recovered automatically.
+
+`get_pnl()` is indicative: the change in cash plus open positions at
+each instrument's last trade price. The competition values open
+positions at the true fair value, revealed only after the round
+([`operations.md`](operations.md) 1), so it is your best live estimate
+of the score, not the score.
+
+### 2.3 Orders: `send_*`
+
+Every order call hands the request to the client's network thread and
+returns at once. The exchange's answer arrives like everything else,
+and you see it at a later `poll`.
+
+```python
+order = ex.send_order(iid, price=99.5, volume=5, side="bid",
+                      order_type="limit")      # or "ioc", "post_only"
+ex.send_replace(order, price=99.6, volume=5)  # keeps priority only on a size cut (design 4.6)
+ex.send_cancel(order)
+ex.send_cancel_all(iid=None)                  # every open order
+
+order.status      # "pending" | "resting" | "filled" | "cancelled" | "rejected"
+order.is_open     # True while pending or resting
+order.price, order.volume, order.remaining, order.side, order.instrument_id
+```
+
+| Status | Means |
+| --- | --- |
+| `pending` | Sent; no answer seen yet |
+| `resting` | In the book, possibly partly filled |
+| `filled` | Fully filled |
+| `cancelled` | Removed: by you, an IOC remainder, self-trade prevention, a post-only that would cross, or a disconnect |
+| `rejected` | Refused by validation; `order.reason` says why |
+
+**An order you have just sent is `pending` until the next `poll`.**
+Code that sends an order and checks at once whether it filled will see
+`pending`. That is the real lesson of trading: orders are in flight,
+and a fill can cross your cancel on the wire. A replace or cancel sent
+while the order is still `pending` waits for its answer.
+
+Arguments after the instrument are keyword-only, so an order reads as
+what it does. `side` takes `"bid"`/`"ask"` or `Side`; `order_type` takes
+a string or `OrderType`.
+
+### 2.4 Events
+
+`poll` returns one typed object per thing that happened, in arrival
+order. Every event has `.time` (server time) and, where it applies,
+`.instrument_id`. Your view already includes an event by the time you
+see it.
+
+```python
+# The public book: the order-by-order feed, anonymous
+BookAdd(instrument_id, seq, public_id, side, price, volume)
+BookCancel(instrument_id, seq, public_id, volume)       # all of it, or part on a size cut
+BookReplace(instrument_id, seq, old_public_id, public_id, price, volume)
+Trade(instrument_id, seq, public_id, price, volume, aggressor_side)  # a resting order hit
+
+# Your orders: private, each carrying your Order
+Accepted(order)                     # pending -> resting
+Rejected(order, reason)             # pending -> rejected
+Replaced(order, kept_priority)
+Fill(order, price, volume, remaining, liquidity, fee)   # liquidity: "maker" | "taker"
+Cancelled(order, volume, reason)    # "requested" | "ioc" | "self_trade" | "post_only" | "disconnect"
+
+# The session
+News(headline, ...)
+RoundStarted(...), RoundEnded(...)
+Disconnected(), Reconnected()
+```
+
+**Your fill comes before the public trade.** For each match the server
+sends the private `Fill` to both counterparties before the public
+`Trade`, so you always learn of your own fill before the book shows it
+(design 2.5).
+
+Most strategies match on a few event types and ignore the rest. Anyone
+writing their own feed handler, as real firms do, uses the `Book*`
+events directly.
+
+### 2.5 Works in Jupyter
+
+Every call is synchronous: in a notebook, send an order in one cell and
+`ex.poll()` in the next to see its answer.
 
 ## 3. Inside the client
 
+```
+ exchange ──► network thread: receives every message the moment it arrives
+                 │ appends, in arrival order
+                 ▼
+               inbox
+                 │ poll(): everything moves across, in order
+                 ▼
+ your thread ──► your view (books, positions, cash, order statuses) + the events
+```
+
 The connection runs on a **background thread** with its own asyncio
 loop: `oqts.aio`, an async client with the same operations as `async`
-methods. `Exchange` methods are thread-safe: reads take a short lock on
-the cache; requests are handed to the loop with
-`asyncio.run_coroutine_threadsafe` and wait on the result. A slow
-strategy cannot stall the connection, and Jupyter's own event loop is
-never asked to run a second one.
+methods. It owns the socket and never touches your view: it appends
+every inbound message to the inbox. `poll`, on your thread, applies the
+inbox to the view in order and returns the events, so the view has one
+writer and needs no lock. `send_*` hands the request to the network
+thread with `asyncio.run_coroutine_threadsafe` and returns without
+waiting for the result. A slow strategy cannot stall the connection,
+and Jupyter's own event loop is never asked to run a second one.
 
-The cache (books, positions, cash, open orders) is updated from each
-inbound message before anything is visible to the strategy, and
-overwritten from authoritative state on every fill and snapshot. Poll
-queues are bounded; on overflow the oldest events are dropped with a
-warning.
+**The inbox is never trimmed:** dropping a feed event would corrupt the
+book. A strategy that stops polling for a long time is warned, and its
+next `poll` applies the whole backlog.
+
+Authoritative state still wins: every fill and snapshot carries cash and
+positions, and the view is overwritten from them as they are applied.
 
 Server-side bots use `oqts.aio` directly.
 
@@ -101,7 +206,8 @@ Server-side bots use `oqts.aio` directly.
 
 When a connection closes, the server cancels every order that connection
 submitted ([`protocol.md`](protocol.md) 2). The client reconnects with
-exponential backoff, re-authenticates and rebuilds its cache from the
-`state_snapshot`. Orders are gone; positions and cash are not. A strategy
-that cares checks `ex.connected()` each loop and requotes after a
-reconnect.
+exponential backoff, re-authenticates and rebuilds its view from the
+`state_snapshot`. `poll` then returns `Disconnected`, a `Cancelled` with
+reason `"disconnect"` for each order you had open, and `Reconnected`.
+Positions and cash are not lost. A strategy requotes when it sees
+`Reconnected`.

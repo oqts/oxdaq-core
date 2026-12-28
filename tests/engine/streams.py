@@ -1,14 +1,15 @@
 """Operation streams: run them, check every step, compare engines.
 
 Used by the Hypothesis tests (``test_streams.py``) and the replay tool
-(``replay.py``). A stream is a list of :class:`Submit` and :class:`Cancel`,
-stored as JSON lines, one op per line::
+(``replay.py``). A stream is a list of :class:`Submit`, :class:`Cancel` and
+:class:`Replace`, stored as JSON lines, one op per line::
 
     {"op": "submit", "id": 1, "team": 1, "instrument": 0, "side": "bid",
      "type": "limit", "price": 100, "volume": 5}
+    {"op": "replace", "id": 1, "price": 101, "volume": 3}
     {"op": "cancel", "id": 1}
 
-``run`` checks design 4.1 to 4.5 after **every** op on every engine, using
+``run`` checks design 4.1 to 4.7 after **every** op on every engine, using
 only that engine's snapshot before the op, so it is a statement of what
 a correct step looks like rather than a second matching engine. With two
 or more engines it also requires them to agree exactly at every step
@@ -22,7 +23,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from tests.engine.driver import B, Driver, F, R
+from tests.engine.driver import B, Driver, Outcome, R
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,16 @@ class Cancel:
     id: int
 
 
-Op = Submit | Cancel
+@dataclass(frozen=True)
+class Replace:
+    id: int
+    price: int
+    volume: int
+
+
+Op = Submit | Cancel | Replace
+_KINDS = {Submit: "submit", Cancel: "cancel", Replace: "replace"}
+_CLASSES = {kind: cls for cls, kind in _KINDS.items()}
 
 
 class StreamError(AssertionError):
@@ -61,14 +71,12 @@ class StreamError(AssertionError):
 
 
 def to_json(op: Op) -> str:
-    kind = "submit" if isinstance(op, Submit) else "cancel"
-    return json.dumps({"op": kind, **asdict(op)})
+    return json.dumps({"op": _KINDS[type(op)], **asdict(op)})
 
 
 def from_json(line: str) -> Op:
     raw = json.loads(line)
-    kind = raw.pop("op")
-    return Submit(**raw) if kind == "submit" else Cancel(**raw)
+    return _CLASSES[raw.pop("op")](**raw)
 
 
 def dump(ops: Iterable[Op], path: Path) -> None:
@@ -87,6 +95,31 @@ def load(path: Path) -> list[Op]:
 # --- running --------------------------------------------------------------
 
 
+def apply(d: Driver, op: Op):
+    """Run one op on one engine.
+
+    Returns:
+        ``(result, arrival_seq)``: an :class:`Outcome` for a submit, an
+        ``Outcome`` or ``None`` for a replace, the cancelled volume or
+        ``None`` for a cancel; and the arrival sequence the op was given
+        (the one offered, for a replace), or ``None`` for a cancel.
+    """
+    if isinstance(op, Submit):
+        result = d.process(
+            op.id,
+            op.side,
+            op.price,
+            op.volume,
+            order_type=op.type,
+            team=op.team,
+            instrument=op.instrument,
+        )
+        return result, d.arrival_seq_of[op.id]
+    if isinstance(op, Replace):
+        return d.replace(op.id, op.price, op.volume), d.last_offered_seq
+    return d.cancel(op.id), None
+
+
 def run(ops: Sequence[Op], engines: Sequence[str]) -> None:
     """Run ``ops`` through fresh engines, checking every step.
 
@@ -102,26 +135,14 @@ def run(ops: Sequence[Op], engines: Sequence[str]) -> None:
         for d in drivers:
             before = {i: d.book(i) for i in instruments}
             try:
-                result = (
-                    d.submit(
-                        op.id,
-                        op.side,
-                        op.price,
-                        op.volume,
-                        order_type=op.type,
-                        team=op.team,
-                        instrument=op.instrument,
-                    )
-                    if isinstance(op, Submit)
-                    else d.cancel(op.id)
-                )
+                result, arrival_seq = apply(d, op)
             except Exception as exc:
                 raise StreamError(
                     f"exception:{type(exc).__name__}", step, op, f"{d}: {exc!r}"
                 ) from exc
             after = {i: d.book(i) for i in instruments}
             try:
-                check_step(op, result, before, after, d.arrival_seq_of.get(op.id))
+                check_step(op, result, before, after, arrival_seq)
             except AssertionError as exc:
                 kind, _, message = str(exc).partition(": ")
                 raise StreamError(
@@ -191,11 +212,15 @@ def check_step(
         _fail("duplicate-id", f"an order id rests twice: {sorted(ids)}")
     if isinstance(op, Submit):
         _check_submit(op, result, before, after, arrival_seq)
+    elif isinstance(op, Replace):
+        _check_replace(op, result, before, after, arrival_seq)
     else:
         _check_cancel(op, result, before, after)
 
 
-def _check_submit(op: Submit, fills: list[F], before, after, arrival_seq) -> None:
+def _check_submit(op: Submit, outcome: Outcome, before, after, arrival_seq) -> None:
+    """design 4.1 to 4.4 and 4.7, for one incoming order."""
+    fills, cancelled = outcome
     i = op.instrument
     pre, post = before[i], after[i]
     pre_same, pre_opp = (
@@ -229,6 +254,8 @@ def _check_submit(op: Submit, fills: list[F], before, after, arrival_seq) -> Non
         last = k == len(fills) - 1
         if f.volume > maker.remaining or (not last and f.volume != maker.remaining):
             _fail("fill-volume", f"{f} against {maker}: only the last may be partial")
+        if maker.team == op.team:
+            _fail("self-trade", f"{f}: team {op.team} traded with itself (4.7)")
 
     filled = sum(f.volume for f in fills)
     if filled > op.volume:
@@ -243,17 +270,31 @@ def _check_submit(op: Submit, fills: list[F], before, after, arrival_seq) -> Non
     if list(post_opp) != expected_opp:
         _fail("opposite-side", f"expected {tuple(expected_opp)}, got {post_opp}")
 
-    # Matching stopped only when filled or when nothing crossed any more.
+    # Matching stopped only when filled, when nothing crossed any more, or at
+    # the team's own order (self-trade prevention, cancel newest: 4.7).
+    self_trade_stop = False
     if remainder and post_opp:
-        best = post_opp[0].price
-        if (op.side == "bid" and op.price >= best) or (
-            op.side == "ask" and op.price <= best
+        nxt = post_opp[0]
+        if (op.side == "bid" and op.price >= nxt.price) or (
+            op.side == "ask" and op.price <= nxt.price
         ):
-            _fail("stopped-early", f"{remainder} left but {post_opp[0]} still crosses")
+            if nxt.team != op.team:
+                _fail("stopped-early", f"{remainder} left but {nxt} still crosses")
+            self_trade_stop = True
 
-    # A limit remainder rests in priority order; an IOC remainder never does.
+    # A limit remainder rests in priority order, unless self-trade prevention
+    # stopped it; an IOC remainder never rests. What does not rest is
+    # reported as cancelled (D47).
+    rests = bool(remainder) and op.type == "limit" and not self_trade_stop
+    expected_cancelled = 0 if rests else remainder
+    if cancelled is not None and cancelled != expected_cancelled:
+        _fail(
+            "cancelled-volume",
+            f"cancelled {cancelled}, expected {expected_cancelled} "
+            f"(remainder {remainder}, rests {rests})",
+        )
     expected_same = list(pre_same)
-    if remainder and op.type == "limit":
+    if rests:
         expected_same = sorted(
             [*expected_same, R(op.id, op.team, op.price, remainder, arrival_seq)],
             key=key,
@@ -264,6 +305,49 @@ def _check_submit(op: Submit, fills: list[F], before, after, arrival_seq) -> Non
     for j in before:
         if j != i and before[j] != after[j]:
             _fail("other-instrument", f"instrument {j} changed on an order for {i}")
+
+
+def _check_replace(op: Replace, outcome, before, after, offered_seq) -> None:
+    """design 4.6: a size cut (or no change) at the same price keeps the
+    order's place; anything else is the order removed and re-entered as an
+    incoming limit order with the offered arrival sequence."""
+    found = [
+        (i, side, r)
+        for i, b in before.items()
+        for side, orders in (("bid", b.bids), ("ask", b.asks))
+        for r in orders
+        if r.order_id == op.id
+    ]
+    if not found:
+        if outcome is not None:
+            _fail("replace-result", f"replace of non-resting {op.id} gave {outcome}")
+        if after != before:
+            _fail("replace-book", "replace of a non-resting id changed a book")
+        return
+    i, side, r = found[0]
+    if outcome is None:
+        _fail("replace-result", f"replace of resting {r} returned None")
+    if op.price == r.price and op.volume <= r.remaining:
+        if outcome != Outcome((), 0):
+            _fail("replace-result", f"size cut of {r} gave {outcome}")
+        kept = r._replace(remaining=op.volume)
+        expected = B(
+            tuple(kept if x.order_id == op.id else x for x in before[i].bids),
+            tuple(kept if x.order_id == op.id else x for x in before[i].asks),
+        )
+        if after[i] != expected:
+            _fail("replace-keep", f"expected {expected}, got {after[i]}")
+        for j in before:
+            if j != i and before[j] != after[j]:
+                _fail("other-instrument", f"instrument {j} changed on a replace in {i}")
+        return
+    removed = dict(before)
+    removed[i] = B(
+        tuple(x for x in before[i].bids if x.order_id != op.id),
+        tuple(x for x in before[i].asks if x.order_id != op.id),
+    )
+    reentry = Submit(op.id, r.team, i, side, "limit", op.price, op.volume)
+    _check_submit(reentry, outcome, removed, after, offered_seq)
 
 
 def _check_cancel(op: Cancel, result, before, after) -> None:
