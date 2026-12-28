@@ -54,6 +54,7 @@ Ruff does not touch Markdown (it would reformat code blocks in docs).
 uv sync                  # also builds packages/oxdaq-engine via scikit-build-core
 uv run pytest            # uv run pytest -k book for one area
 uv run pytest tests/engine -q                  # where the engine stands
+uv run pytest tests/engine -m r1b              # spec 3.1 amendment (R1b); not blocking in CI yet
 uv run python -m tests.engine.replay F.jsonl --shrink   # minimise a failing stream
 uv run ruff check .
 uv run ruff format .
@@ -108,10 +109,11 @@ The canonical list is design 8. Breaking one is a correctness bug:
     the GIL and never block.
 12. Orders belong to their connection; the disconnect sweep goes through
     the queue and touches only that connection's orders.
-13. `trade_tick` is never coalesced or dropped.
+13. The market data feed is complete: no event coalesced or dropped.
 14. Seeds are secret until the session ends: server-generated from a
     secure source, never derived, admin-supplied or reused (design 6.7).
 15. In memory only; the trade tape is the only persistence.
+16. A team never trades with itself (self-trade prevention).
 
 ## Build order
 

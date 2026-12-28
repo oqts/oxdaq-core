@@ -13,6 +13,10 @@ target is one class going green (``uv run pytest tests/engine -k Resting``):
 7. ``test_streams.py`` every invariant on random streams, and the engines
    compared (the differential test)
 
+Spec 3.1 adds ``ProcessResult``, ``replace``, ``best_price`` and self-trade
+prevention: ``test_spec31.py``, marked ``r1b``. Self-trade prevention is
+tested there, not here.
+
 Prices are integer ticks and ids are integers (design 3, 4.2). ``F`` is a
 fill ``(maker, taker, instrument, price, volume)``; ``R`` a resting order
 ``(order_id, team, price, remaining, arrival_seq)``.
@@ -146,7 +150,7 @@ class TestMatching:
     ) -> None:
         engine.submit(1, "ask", 100, 3)
         assert engine.submit(2, "bid", 101, 10) == [F(1, 2, 0, 100, 3)]
-        assert engine.book() == B((R(2, 1, 101, 7, engine.arrival_seq_of[2]),), ())
+        assert engine.book() == B((R(2, 2, 101, 7, engine.arrival_seq_of[2]),), ())
 
     def test_a_partly_filled_maker_keeps_its_place(self, engine: Driver) -> None:
         engine.submit(1, "ask", 100, 10)
@@ -187,7 +191,7 @@ class TestMatching:
         ]
         book = engine.book()
         assert ids(book.bids) == [3]
-        assert book.asks == (R(4, 1, 99, 6, engine.arrival_seq_of[4]),)
+        assert book.asks == (R(4, 4, 99, 6, engine.arrival_seq_of[4]),)
 
     def test_each_fill_is_at_its_own_makers_price(self, engine: Driver) -> None:
         engine.submit(1, "bid", 103, 1)
@@ -199,11 +203,6 @@ class TestMatching:
         """Fills carry order ids; the session manager maps them to teams."""
         engine.submit(10, "ask", 100, 1, team=7)
         assert engine.submit(11, "bid", 100, 1, team=8) == [F(10, 11, 0, 100, 1)]
-
-    def test_a_team_can_trade_against_itself(self, engine: Driver) -> None:
-        """The spec has no self-trade prevention, so none is applied."""
-        engine.submit(1, "ask", 100, 1, team=5)
-        assert engine.submit(2, "bid", 100, 1, team=5) == [F(1, 2, 0, 100, 1)]
 
     def test_a_fully_filled_maker_leaves_the_book(self, engine: Driver) -> None:
         engine.submit(1, "bid", 100, 5)
@@ -233,7 +232,7 @@ class TestIOC:
         assert engine.submit(3, "bid", 100, 10, order_type="ioc") == [
             F(1, 3, 0, 100, 3)
         ]
-        assert engine.book() == B((), (R(2, 1, 101, 3, engine.arrival_seq_of[2]),))
+        assert engine.book() == B((), (R(2, 2, 101, 3, engine.arrival_seq_of[2]),))
 
     def test_an_ioc_sweeps_levels(self, engine: Driver) -> None:
         engine.submit(1, "bid", 101, 2)

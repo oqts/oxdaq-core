@@ -12,8 +12,8 @@ written by hand. Engines default to every one that exists; choose with
 ``--shrink`` removes ops while the stream still fails **the same way**
 (same failure kind), by delta debugging (Zeller and Hildebrandt, 2002),
 then writes the minimal stream beside the original as ``*.min.jsonl``.
-Removing a submit leaves any cancel of its id as a cancel of an unknown
-id, which is still a valid stream.
+Removing a submit leaves any cancel or replace of its id as one of an
+unknown id, which is still a valid stream.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 
 from tests.engine import streams
 from tests.engine.driver import ENGINES, Driver, EngineMissingError, load
-from tests.engine.streams import Op, StreamError, Submit
+from tests.engine.streams import Cancel, Op, StreamError, Submit
 
 
 def failure_of(ops: Sequence[Op], engines: Sequence[str]) -> StreamError | None:
@@ -69,21 +69,16 @@ def shrink(ops: list[Op], engines: Sequence[str], kind: str) -> list[Op]:
 def trace(ops: Sequence[Op], engine: str) -> None:
     """Print each op, its result and the book it touched, for one engine."""
     d = Driver(engine)
+    instrument_of: dict[int, int] = {}
     for step, op in enumerate(ops):
         if isinstance(op, Submit):
-            result = d.submit(
-                op.id,
-                op.side,
-                op.price,
-                op.volume,
-                order_type=op.type,
-                team=op.team,
-                instrument=op.instrument,
-            )
-            book = d.book(op.instrument)
-        else:
-            result = d.cancel(op.id)
-            book = None
+            instrument_of[op.id] = op.instrument
+        result, _ = streams.apply(d, op)
+        book = (
+            None
+            if isinstance(op, Cancel) or op.id not in instrument_of
+            else d.book(instrument_of[op.id])
+        )
         print(f"{step:>4}  {streams.to_json(op)}")
         print(f"      -> {result!r}")
         if book is not None:

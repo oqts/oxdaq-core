@@ -9,15 +9,32 @@ Until the reference engine exists, ``test_engine_exists.py`` fails with
 one line saying what to write and everything else here skips. Until the
 C++ engine exists (R8), its runs skip with the reason. Never an import
 traceback.
+
+Tests marked ``r1b`` need spec 3.1 (D47 to D49). Until the reference
+engine has those names, ``test_the_engine_has_the_spec31_interface``
+fails saying which, and the other ``r1b`` tests skip. CI runs them in a
+step of their own that may fail until R1b is done (``ci.yml``).
 """
 
 from pathlib import Path
 
 import pytest
 
-from tests.engine.driver import ENGINES, Driver, EngineMissingError, load
+from tests.engine.driver import (
+    ENGINES,
+    Driver,
+    EngineMissingError,
+    load,
+    spec31_missing,
+)
 
 HERE = Path(__file__).parent
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "r1b: needs the spec 3.1 engine interface (D47 to D49)"
+    )
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -45,11 +62,22 @@ def pytest_collection_modifyitems(
     (``test_the_reference_engine_exists``) and the rest of the suite skips,
     instead of fifty copies of the same message."""
     try:
-        load("py")
+        module, engine_cls = load("py")
     except EngineMissingError:
         skip = pytest.mark.skip(reason="no engine yet: see test_engine_exists.py")
         for item in items:
             if item.path.parent == HERE and item.path.name != "test_engine_exists.py":
+                item.add_marker(skip)
+        return
+    if spec31_missing(module, engine_cls()):
+        skip = pytest.mark.skip(
+            reason="spec 3.1 interface missing: see "
+            "test_the_engine_has_the_spec31_interface"
+        )
+        for item in items:
+            if item.get_closest_marker("r1b") and not item.name.startswith(
+                "test_the_engine_has_the_spec31_interface"
+            ):
                 item.add_marker(skip)
 
 
