@@ -204,12 +204,16 @@ class ReferenceEngine:
         opposite = book.get_side(order.side, opposite=True)
 
         fills: list[Fill] = []
+        self_trade = False
         while (
             order.remaining_volume > 0
             and len(opposite) != 0
             and _crosses(order, opposite[0])
         ):
             best_opposite = opposite[0]
+            if best_opposite.team_id == order.team_id:
+                self_trade = True
+                break
             volume_filled = min(best_opposite.remaining_volume, order.remaining_volume)
             fills.append(
                 Fill(
@@ -226,7 +230,11 @@ class ReferenceEngine:
                 opposite.pop(0)
                 self._resting_idx.pop(best_opposite.order_id)
 
-        if order.order_type == OrderType.LIMIT and order.remaining_volume > 0:
+        if (
+            order.order_type == OrderType.LIMIT
+            and order.remaining_volume > 0
+            and not self_trade
+        ):
             own.add(order)
             self._resting_idx[order.order_id] = order
             cancelled_volume = 0
